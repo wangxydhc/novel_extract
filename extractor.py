@@ -2,7 +2,7 @@ import json
 import logging
 from pathlib import Path
 
-import anthropic
+import openai
 
 from config import Config
 from text_processor import Chapter
@@ -29,18 +29,22 @@ EXTRACT_USER_TEMPLATE = """小说信息：
 当前章节（{chapter_title}）：
 {chapter_content}
 
-请完成以下任务，严格以JSON格式输出（不要有markdown代码块以外的内容）：
+请完成以下两项任务，以JSON格式输出：
+
+【重要】输出规则：
+1. 所有文字内容中不得出现英文双引号（"）。若需引用对话，请使用中文书名号或直接描述，例如：他说道「你好」，而非 "你好"。
+2. 严格输出JSON，不要有任何额外说明。
 
 ```json
 {{
   "chapter_summary": "本章约200字摘要，重点记录重大事件、关键信息和故事发展",
-  "character_extraction": "本章中与{character_name}相关的所有内容，包括：对话（尽量保留原文）、行为动作、心理活动、外貌描写、与其他角色的互动。若本章无目标角色相关内容，返回空字符串。"
+  "character_extraction": "本章中与{character_name}相关的所有内容：对话用「」标注原文、行为动作、心理活动、外貌描写、与其他角色的互动。若本章无目标角色相关内容，返回空字符串。"
 }}
 ```"""
 
 
 class RollingExtractor:
-    def __init__(self, config: Config, character_name: str, client: anthropic.Anthropic):
+    def __init__(self, config: Config, character_name: str, client: openai.OpenAI):
         self.config = config
         self.character_name = character_name
         self.client = client

@@ -8,8 +8,8 @@ load_dotenv()
 @dataclass
 class Config:
     # Models
-    extract_model: str = "claude-haiku-4-5"
-    profile_model: str = "claude-sonnet-4-6"
+    extract_model: str = "gpt-4o-mini"
+    profile_model: str = "gpt-4o"
 
     # Text processing
     chunk_size: int = 4000

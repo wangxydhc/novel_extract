@@ -1,10 +1,11 @@
 import json
 import logging
+import re
 import time
 from pathlib import Path
 from typing import Any
 
-import anthropic
+import openai
 from tenacity import (
     retry,
     retry_if_exception_type,
@@ -25,54 +26,50 @@ def setup_logging(verbose: bool = False) -> None:
     )
 
 
-def _is_retryable(exc: BaseException) -> bool:
-    if isinstance(exc, anthropic.RateLimitError):
-        return True
-    if isinstance(exc, anthropic.APIStatusError) and exc.status_code >= 500:
-        return True
-    return False
-
-
 def make_retry_decorator(max_retries: int = 3):
     return retry(
-        retry=retry_if_exception_type((anthropic.RateLimitError, anthropic.InternalServerError)),
+        retry=retry_if_exception_type((
+            openai.RateLimitError,
+            openai.InternalServerError,
+            openai.APITimeoutError,
+            openai.APIConnectionError,
+        )),
         stop=stop_after_attempt(max_retries),
-        wait=wait_exponential(multiplier=1, min=2, max=30),
+        wait=wait_exponential(multiplier=2, min=3, max=60),
         before_sleep=before_sleep_log(logger, logging.WARNING),
         reraise=True,
     )
 
 
 def call_api(
-    client: anthropic.Anthropic,
+    client: openai.OpenAI,
     model: str,
     messages: list[dict],
     system: str,
     max_tokens: int = 4096,
     max_retries: int = 3,
 ) -> str:
-    """Call the API with retry logic, returns response text."""
+    """Call the OpenAI API with retry logic, returns response text."""
 
     @make_retry_decorator(max_retries)
     def _call():
-        response = client.messages.create(
+        full_messages = [{"role": "system", "content": system}] + messages
+        response = client.chat.completions.create(
             model=model,
             max_tokens=max_tokens,
-            system=system,
-            messages=messages,
+            messages=full_messages,
+            timeout=120,
         )
-        return response.content[0].text
+        return response.choices[0].message.content
 
     return _call()
 
 
-def parse_json_response(text: str) -> dict[str, Any]:
-    """Parse JSON from model response, handling markdown code fences."""
+def _strip_code_fence(text: str) -> str:
+    """Remove markdown code fences from a string."""
     text = text.strip()
-    # Strip markdown code fences if present
     if text.startswith("```"):
         lines = text.split("\n")
-        # Remove first and last fence lines
         start = 1
         end = len(lines)
         for i in range(len(lines) - 1, 0, -1):
@@ -80,7 +77,70 @@ def parse_json_response(text: str) -> dict[str, Any]:
                 end = i
                 break
         text = "\n".join(lines[start:end])
-    return json.loads(text.strip())
+    return text.strip()
+
+
+def _extract_field_by_regex(text: str, field: str) -> str:
+    """
+    Fallback: extract a JSON string field value by regex when json.loads fails.
+    Handles cases where the value contains unescaped quotes.
+    Looks for: "field": "...value..." where value ends before the next field key.
+    """
+    # Match "field": "<value>" — value captured up to the closing quote before next key or end
+    # Strategy: find the field start, then collect everything up to the next JSON key or closing brace
+    pattern = re.compile(
+        r'"' + re.escape(field) + r'"\s*:\s*"(.*?)(?<!\\)"(?:\s*[,}])',
+        re.DOTALL,
+    )
+    m = pattern.search(text)
+    if m:
+        return m.group(1).replace('\\"', '"')
+
+    # Second attempt: grab everything between the field's opening quote and the next field
+    pattern2 = re.compile(
+        r'"' + re.escape(field) + r'"\s*:\s*"(.*)',
+        re.DOTALL,
+    )
+    m2 = pattern2.search(text)
+    if m2:
+        raw = m2.group(1)
+        # Cut at the next JSON key pattern: ", "next_key":
+        cut = re.search(r'",\s*"[a-zA-Z_]+":', raw)
+        if cut:
+            return raw[: cut.start()].rstrip('"')
+        # Cut at closing brace
+        cut2 = re.search(r'"\s*\}', raw)
+        if cut2:
+            return raw[: cut2.start()]
+    return ""
+
+
+def parse_json_response(text: str) -> dict[str, Any]:
+    """Parse JSON from model response, with regex fallback for malformed JSON."""
+    text = _strip_code_fence(text)
+
+    # Attempt 1: standard json.loads
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+
+    # Attempt 2: replace curly/straight Chinese quotes that break JSON
+    cleaned = text.replace("“", "「").replace("”", "」")
+    cleaned = cleaned.replace("‘", "「").replace("’", "」")
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError:
+        pass
+
+    # Attempt 3: regex field extraction — tolerates unescaped quotes inside values
+    result = {}
+    for field in ("chapter_summary", "character_extraction"):
+        result[field] = _extract_field_by_regex(text, field)
+    if result.get("chapter_summary") or result.get("character_extraction"):
+        return result
+
+    raise json.JSONDecodeError("All parse attempts failed", text, 0)
 
 
 def truncate_text(text: str, max_chars: int) -> str:
@@ -88,7 +148,6 @@ def truncate_text(text: str, max_chars: int) -> str:
     if len(text) <= max_chars:
         return text
     truncated = text[:max_chars]
-    # Try to cut at last sentence-ending punctuation
     for punct in ("。", "！", "？", "\n"):
         idx = truncated.rfind(punct)
         if idx > max_chars * 0.8:

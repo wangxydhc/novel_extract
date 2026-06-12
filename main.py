@@ -15,7 +15,7 @@ import os
 import sys
 from pathlib import Path
 
-import anthropic
+import openai
 from rich.console import Console
 from rich.panel import Panel
 
@@ -62,11 +62,11 @@ def parse_args() -> argparse.Namespace:
     )
     parser.add_argument(
         "--extract-model",
-        help="提取阶段模型（覆盖配置，默认: claude-haiku-4-5）",
+        help="提取阶段模型（覆盖配置，默认: gpt-4o-mini）",
     )
     parser.add_argument(
         "--profile-model",
-        help="档案生成模型（覆盖配置，默认: claude-sonnet-4-6）",
+        help="档案生成模型（覆盖配置，默认: gpt-4o）",
     )
     parser.add_argument("--verbose", "-v", action="store_true", help="详细日志")
     return parser.parse_args()
@@ -98,11 +98,15 @@ def main() -> None:
     config.output_dir = args.output
 
     # Validate API key
-    api_key = os.getenv("ANTHROPIC_API_KEY")
+    api_key = os.getenv("OPENAI_API_KEY")
     if not api_key:
-        console.print("[red]错误：未设置 ANTHROPIC_API_KEY 环境变量[/red]")
+        console.print("[red]错误：未设置 OPENAI_API_KEY 环境变量[/red]")
         console.print("请复制 .env.example 为 .env 并填写 API Key")
         sys.exit(1)
+
+    # Support custom base URL (e.g. for compatible endpoints)
+    base_url = os.getenv("OPENAI_BASE_URL")
+    client = openai.OpenAI(api_key=api_key, base_url=base_url)
 
     console.print(
         Panel.fit(
@@ -143,7 +147,6 @@ def main() -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # 3. Rolling context extraction
-    client = anthropic.Anthropic(api_key=api_key)
     extractor = RollingExtractor(config, args.character, client)
 
     console.print("[blue]开始逐章提取角色信息...[/blue]")

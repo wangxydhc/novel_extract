@@ -1,0 +1,26 @@
+# OpenAI API Key
+OPENAI_API_KEY=sk-dHc1Xykjs4HuwMTBqGFXGUOVg0s2OD6RVtgFKvb94n8gPUL
+
+# Optional: custom base URL (e.g. for Azure OpenAI or compatible endpoints)
+OPENAI_BASE_URL=https://ai.yxkl.cloud/v1
+# Model settings
+# Extraction model (cost-effective, for per-chapter processing)
+EXTRACT_MODEL=deepseek-v4-flash
+
+# Profile generation model (high quality, for final card)
+PROFILE_MODEL=deepseek-v4-flash
+
+# Text processing settings
+CHUNK_SIZE=4000
+CHUNK_OVERLAP=200
+MAX_CHAPTER_CHARS=6000
+
+# Context management
+ACCUMULATED_SUMMARY_MAX=1500
+
+# Profile settings
+PROFILE_MAX_CHARS=8000
+CHARACTER_LOG_MAX=80000
+
+# Output directory
+OUTPUT_DIR=output

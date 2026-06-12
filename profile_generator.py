@@ -2,7 +2,7 @@ import json
 import logging
 from pathlib import Path
 
-import anthropic
+import openai
 
 from config import Config
 from utils import call_api, parse_json_response, truncate_text
@@ -48,7 +48,7 @@ PROFILE_USER_TEMPLATE = """请根据以下信息，为角色"{character_name}"�
 
 
 class ProfileGenerator:
-    def __init__(self, config: Config, client: anthropic.Anthropic):
+    def __init__(self, config: Config, client: openai.OpenAI):
         self.config = config
         self.client = client
 
@@ -83,7 +83,6 @@ class ProfileGenerator:
         character_name: str,
     ) -> dict:
         """Generate the final character profile JSON."""
-        # Build background outline from chapter summaries
         background_outline = "\n\n".join(
             f"[第{i + 1}章] {s.strip()}"
             for i, s in enumerate(chapter_summaries)
@@ -91,7 +90,6 @@ class ProfileGenerator:
         )
         background_outline = self.compress_outline(background_outline)
 
-        # Build character log
         character_log = self.build_character_log(character_extractions)
 
         if not character_log.strip():
