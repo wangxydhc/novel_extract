@@ -7,7 +7,6 @@ import openai
 from config import Config
 from text_processor import Chapter
 from utils import (
-    build_accumulated_summary,
     call_api,
     load_json,
     parse_json_response,
@@ -17,30 +16,92 @@ from utils import (
 
 logger = logging.getLogger(__name__)
 
-EXTRACT_SYSTEM = """你是一位专业的文学分析助手。你的任务是从小说章节中提取关于目标角色的信息，并更新故事摘要。
-请严格按照要求的JSON格式输出，不要添加任何额外说明。"""
+EXTRACT_SYSTEM = """你是一位专业的文学分析助手，擅长从小说中精准提取角色信息。
+请严格按照要求的JSON格式输出，不要添加任何额外说明。
+输出的所有字符串值中不得出现英文双引号（"），对话引用请用「」书名号。"""
 
-EXTRACT_USER_TEMPLATE = """小说信息：
-- 目标角色：{character_name}
+EXTRACT_USER_TEMPLATE = """目标角色：{character_name}
 
-前情摘要（前文已发生的事件）：
+【前情摘要】（已发生的剧情）
 {accumulated_summary}
 
-当前章节（{chapter_title}）：
+【角色近况】（角色当前处境与心态）
+{character_state}
+
+【当前章节：{chapter_title}】
 {chapter_content}
 
-请完成以下两项任务，以JSON格式输出：
-
-【重要】输出规则：
-1. 所有文字内容中不得出现英文双引号（"）。若需引用对话，请使用中文书名号或直接描述，例如：他说道「你好」，而非 "你好"。
-2. 严格输出JSON，不要有任何额外说明。
+请完成以下提取任务，输出JSON。若某项本章无内容则返回空列表或空字符串。
 
 ```json
 {{
-  "chapter_summary": "本章约200字摘要，重点记录重大事件、关键信息和故事发展",
-  "character_extraction": "本章中与{character_name}相关的所有内容：对话用「」标注原文、行为动作、心理活动、外貌描写、与其他角色的互动。若本章无目标角色相关内容，返回空字符串。"
+  "chapter_summary": "本章剧情摘要（约150字，聚焦推动故事发展的关键事件）",
+  "character_state": "本章结束时{character_name}的处境与心态（一句话，供下章参考）",
+  "dialogues": [
+    "（场景描述）{character_name}：「对话原文」"
+  ],
+  "behaviors": [
+    "具体行为动作描述（保留细节，如：他缓缓放下茶杯，转身离开）"
+  ],
+  "psychology": [
+    "内心想法或情绪描写原文"
+  ],
+  "appearance": "本章出现的外貌/服饰描写（无则空字符串）",
+  "relationships": [
+    "与【人物名】：本章互动要点及关系变化"
+  ],
+  "growth": "本章角色的成长或转变（无明显变化则空字符串）"
 }}
 ```"""
+
+
+def _normalize_extraction(raw) -> dict:
+    """Normalize extraction — handles both old string format and new dict format."""
+    if isinstance(raw, dict):
+        return raw
+    # Legacy: plain string from old format → treat as dialogues
+    if isinstance(raw, str) and raw.strip():
+        return {
+            "dialogues": [raw.strip()],
+            "behaviors": [],
+            "psychology": [],
+            "appearance": "",
+            "relationships": [],
+            "growth": "",
+        }
+    return {
+        "dialogues": [],
+        "behaviors": [],
+        "psychology": [],
+        "appearance": "",
+        "relationships": [],
+        "growth": "",
+    }
+
+
+def _build_context(chapter_summaries: list[str], character_states: list[str], max_chars: int) -> tuple[str, str]:
+    """Build accumulated_summary and character_state for the next chapter."""
+    # Accumulated summary: most recent summaries fitting within max_chars
+    summary_parts = []
+    total = 0
+    for s in reversed(chapter_summaries):
+        s = s.strip()
+        if not s:
+            continue
+        if total + len(s) + 1 > max_chars:
+            break
+        summary_parts.insert(0, s)
+        total += len(s) + 1
+    accumulated = "\n".join(summary_parts) if summary_parts else "（无前情摘要，这是第一章）"
+
+    # Character state: last non-empty state
+    state = "（尚未建立角色状态）"
+    for s in reversed(character_states):
+        if s.strip():
+            state = s.strip()
+            break
+
+    return accumulated, state
 
 
 class RollingExtractor:
@@ -51,10 +112,19 @@ class RollingExtractor:
 
     def _load_progress(self, progress_path: Path) -> dict:
         if progress_path.exists():
-            return load_json(progress_path)
+            data = load_json(progress_path)
+            # Migrate old format: ensure character_states exists
+            if "character_states" not in data:
+                data["character_states"] = [""] * len(data.get("chapter_summaries", []))
+            # Migrate old format: normalize extractions
+            data["character_extractions"] = [
+                _normalize_extraction(e) for e in data.get("character_extractions", [])
+            ]
+            return data
         return {
             "processed_chapters": [],
             "chapter_summaries": [],
+            "character_states": [],
             "character_extractions": [],
         }
 
@@ -62,22 +132,20 @@ class RollingExtractor:
         save_json(progress_path, progress)
 
     def _extract_chapter(
-        self, chapter: Chapter, accumulated_summary: str
-    ) -> tuple[str, str]:
-        """Extract chapter summary and character info. Returns (summary, extraction)."""
+        self, chapter: Chapter, accumulated_summary: str, character_state: str
+    ) -> tuple[str, str, dict]:
+        """Extract from one chapter. Returns (summary, character_state, extraction_dict)."""
         content = truncate_text(chapter.content, self.config.max_chapter_chars)
         if len(chapter.content) > self.config.max_chapter_chars:
             logger.warning(
-                "章节 '%s' 内容已截断至 %d 字（原始 %d 字）",
-                chapter.title,
-                self.config.max_chapter_chars,
-                len(chapter.content),
+                "章节 '%s' 已截断至 %d 字（原 %d 字）",
+                chapter.title, self.config.max_chapter_chars, len(chapter.content),
             )
 
-        summary_section = accumulated_summary if accumulated_summary else "（无前情摘要，这是第一章）"
         prompt = EXTRACT_USER_TEMPLATE.format(
             character_name=self.character_name,
-            accumulated_summary=summary_section,
+            accumulated_summary=accumulated_summary,
+            character_state=character_state,
             chapter_title=chapter.title,
             chapter_content=content,
         )
@@ -93,14 +161,23 @@ class RollingExtractor:
 
         try:
             data = parse_json_response(response_text)
-            chapter_summary = data.get("chapter_summary", "").strip()
-            character_extraction = data.get("character_extraction", "").strip()
+            chapter_summary = str(data.get("chapter_summary", "")).strip()
+            new_state = str(data.get("character_state", "")).strip()
+            extraction = {
+                "dialogues": data.get("dialogues", []),
+                "behaviors": data.get("behaviors", []),
+                "psychology": data.get("psychology", []),
+                "appearance": str(data.get("appearance", "")).strip(),
+                "relationships": data.get("relationships", []),
+                "growth": str(data.get("growth", "")).strip(),
+            }
         except (json.JSONDecodeError, KeyError) as e:
-            logger.warning("章节 '%s' JSON解析失败: %s，使用原始响应", chapter.title, e)
-            chapter_summary = response_text[:500]
-            character_extraction = ""
+            logger.warning("章节 '%s' JSON解析失败: %s", chapter.title, e)
+            chapter_summary = response_text[:300]
+            new_state = ""
+            extraction = _normalize_extraction(response_text)
 
-        return chapter_summary, character_extraction
+        return chapter_summary, new_state, extraction
 
     def process(
         self,
@@ -116,13 +193,14 @@ class RollingExtractor:
         progress = self._load_progress(progress_path) if resume else {
             "processed_chapters": [],
             "chapter_summaries": [],
+            "character_states": [],
             "character_extractions": [],
         }
 
         already_done = set(progress["processed_chapters"])
         chapters_to_process = chapters[:5] if test_mode else chapters
-
         pending = [ch for ch in chapters_to_process if ch.index not in already_done]
+
         if not pending:
             logger.info("所有章节已处理完毕（从断点恢复）")
             return progress
@@ -142,23 +220,23 @@ class RollingExtractor:
             for chapter in pending:
                 bar.update(task_id, description=f"处理: {chapter.title[:20]}")
 
-                accumulated = build_accumulated_summary(
+                accumulated, state = _build_context(
                     progress["chapter_summaries"],
+                    progress["character_states"],
                     self.config.accumulated_summary_max,
                 )
 
-                chapter_summary, character_extraction = self._extract_chapter(
-                    chapter, accumulated
+                chapter_summary, new_state, extraction = self._extract_chapter(
+                    chapter, accumulated, state
                 )
 
                 progress["processed_chapters"].append(chapter.index)
                 progress["chapter_summaries"].append(chapter_summary)
-                progress["character_extractions"].append(character_extraction)
+                progress["character_states"].append(new_state)
+                progress["character_extractions"].append(extraction)
 
-                # Persist immediately after each chapter
                 self._save_progress(progress_path, progress)
-                logger.debug("章节 '%s' 处理完成，已保存进度", chapter.title)
-
+                logger.debug("章节 '%s' 处理完成", chapter.title)
                 bar.advance(task_id)
 
         return progress

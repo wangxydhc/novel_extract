@@ -1,0 +1,2907 @@
+╭─── Claude Code v2.1.173 ─────────────────────────────────────────────────────╮
+│                                    │ Tips for getting started                │
+│            Welcome back!           │ Run /init to create a CLAUDE.md file w… │
+│                                    │ ─────────────────────────────────────── │
+│               ▐▛███▜▌              │ What's new                              │
+│              ▝▜█████▛▘             │ Fixed Fable 5 model names with a `[1m]… │
+│                ▘▘ ▝▝               │ Fixed a spurious "sandbox dependencies… │
+│                                    │ Sub-agents can now spawn their own sub… │
+│   Sonnet 4.6 · API Usage Billing   │ /release-notes for more                 │
+│    ~\novel-character-extractor     │                                         │
+╰──────────────────────────────────────────────────────────────────────────────╯
+
+
+❯ 新建一个项目，要求：目标                                                      
+  从百万字小说中生成一份“角色终极档案”，可直接导入 SillyTavern 用于角色扮演。   
+                                                                                
+  核心流程                                                                      
+  1. 文本分章                                                                   
+  按章节标记（如“第X章”）切分原文。                                             
+                                                                                
+  若无章节，按固定字数切分（建议 3000-5000                                      
+  字/块），并在相邻块之间保留少量重叠（200字），防止截断关键信息。              
+                                                                                
+  2. 滚动上下文提取                                                             
+  目的：顺序处理每一章，提取目标角色信息，并保持故事连续性。                    
+                                                                                
+  关键状态维护：                                                                
+                                                                                
+  累积摘要：始终保存前文情节的极简摘要（长度固定，如 500 字）。                 
+                                                                                
+  角色日志：拼接所有章节中提取到的角色相关内容。                                
+                                                                                
+  每章处理逻辑：                                                                
+                                                                                
+  将 累积摘要（初始为空）与当前章节内容一同发给模型。                           
+                                                                                
+  要求模型输出两项：                                                            
+                                                                                
+  本章摘要（约 200 字，用于更新累积摘要）                                       
+                                                                                
+  角色提取：本章中与目标角色相关的对话、行为、心理、互动等，要求尽量详尽。      
+                                                                                
+  将 本章摘要 追加到 累积摘要，并裁剪到固定长度。                               
+                                                                                
+  将 角色提取 追加到 角色日志。                                                 
+                                                                                
+  提示词要点：                                                                  
+                                                                                
+  明确告知目标角色的所有名称及别名。                                            
+                                                                                
+  要求结合前情摘要理解角色行为动机。                                            
+                                                                                
+  固定 JSON 输出格式，方便解析。                                                
+                                                                                
+  3. 生成背景大纲                                                               
+  所有章节的 本章摘要 拼接起来，即为全故事背景大纲。                            
+                                                                                
+  若过长，再用模型进行一次压缩，保留重大事件和世界观信息。                      
+                                                                                
+  4. 生成角色终极档案                                                           
+  输入：角色日志 + 背景大纲。                                                   
+                                                                                
+  要求模型输出一份结构化的 JSON 档案，字段与 SillyTavern                        
+  角色卡规范对齐，至少包含：                                                    
+                                                                                
+  基本信息、外貌                                                                
+                                                                                
+  性格内核（行为模式、口头禅、习惯动作）                                        
+                                                                                
+  关键经历（按时间线，保留核心对话和事件细节）                                  
+                                                                                
+  人际关系                                                                      
+                                                                                
+  语言风格例句（不少于 5 条）                                                   
+                                                                                
+  指定档案总字数上限（如 8000 字），强制模型压缩但保留最影响角色行为的信息。    
+                                                                                
+  5. 输出                                                                       
+  将生成的 JSON 保存为文件，直接可用作 SillyTavern 角色卡。                     
+                                                                                
+  给 Claude Code 的补充注意事项                                                 
+  大模型选择：提取阶段用性价比高的模型（如                                      
+  gpt-4o-mini），生成终极档案可用强模型一次完成。                               
+                                                                                
+  异常处理：API 调用要加重试逻辑；单章如果超 token 限制，应自动截断并记录。     
+                                                                                
+  角色指代消解：在处理前，可先将所有明确的别名替换为统一角色名，降低模型歧义。  
+                                                                                
+  测试策略：先跑前 5 章验证提取质量，通过后再全量运行。                         
+                                                                                
+  中间结果保留：每章处理完立即追加写入文件，防止全量中断丢失进度。              
+
+  Thought for 1m 38s (ctrl+o to expand)
+
+● I'll invoke the claude-api skill first to confirm current model IDs and SDK
+  patterns, then scaffold the full project.
+
+● Skill(claude-api)
+  ⎿  Successfully loaded skill · 4 tools allowed
+
+● User answered Claude's questions:
+  ⎿  · 请问提取阶段和档案生成阶段，您希望使用哪些模型？ → Haiku提取 + 
+     Sonnet生成（推荐）
+     · 是否需要支持多种大模型 API（如同时支持 OpenAI 兼容接口），还是只需要 
+     Anthropic Claude API？ → 支持可配置，允许切换
+
+● Updated plan
+  ⎿  /plan to preview
+
+● User approved Claude's plan
+  ⎿  Plan saved to: ~\.claude\plans\what-are-the-current-soft-ullman.md · /plan 
+     to edit
+     计划：小说角色档案提取器 (Novel Character Extractor)
+
+     Context
+
+     用户需要一个命令行工具，能从百万字中文小说中提取目标角色信息，生成可直接导
+     入 SillyTavern 的角色卡 JSON 文件。
+
+     核心需求：
+     - 按章节或固定字数切分文本
+     - 滚动上下文提取（每章保留累积摘要）
+     - 中间结果持久化（断点续传）
+     - 最终生成 SillyTavern V2 格式角色卡
+
+     用户选择：Haiku 提取 + Sonnet 生成，支持可配置切换 API（通过 .env 配置）
+
+     项目目录
+
+     C:\Users\wangx\novel-character-extractor\
+     ├── main.py                # CLI 入口（argparse）
+     ├── config.py              # 配置（模型、chunk大小、重试等）
+     ├── text_processor.py      # 文本分章/分块 + 别名替换
+     ├── extractor.py           # 滚动上下文提取（核心逻辑）
+     ├── profile_generator.py   # 生成最终角色档案
+     ├── sillytavern.py         # SillyTavern V2 格式化
+     ├── utils.py               # 日志、重试、工具函数
+     ├── requirements.txt
+     └── .env.example
+
+     技术栈
+
+     - Python 3.10+
+     - anthropic SDK（client.messages.create）
+     - tenacity 重试（rate limit + server error）
+     - python-dotenv 配置管理
+     - rich 进度显示
+     - pathlib 跨平台路径
+
+     核心流程设计
+
+     1. 文本分块（text_processor.py）
+
+     segment_text(text, novel_name)
+       ├── 检测章节标记：正则
+     r'^第[零一二三四五六七八九十百千万\d]+[章回节卷].*'
+       ├── 若检测到章节 → 按章节切分
+       └── 若未检测到 → 按 chunk_size=4000字 切分，保留 200字 重叠
+
+     replace_aliases(text, aliases, canonical_name)
+       └── 在处理前将所有别名替换为统一角色名
+
+     2. 滚动提取（extractor.py）
+
+     状态文件：output/{novel_name}/progress.json
+     {
+       "processed_chapters": [0, 1, 2, ...],
+       "chapter_summaries": ["...", "..."],
+       "character_extractions": ["...", "..."]
+     }
+
+     每章处理：
+     1. 从 chapter_summaries 的最近 N 条（不超过 1500 字）构建
+     accumulated_summary
+     2. 发送 API（Haiku 模型）：
+     前情摘要 + 当前章节 → { chapter_summary, character_extraction }
+     3. 追加写入 progress.json（立即持久化）
+
+     提取 Prompt 要点：
+     - 明确告知角色名及所有别名
+     - 结合前情摘要理解行为动机
+     - 固定 JSON 输出格式
+     - 要求尽量保留原文对话
+
+     3. 生成背景大纲
+
+     将所有 chapter_summary 拼接为 background_outline.txt；
+     若超过 20000 字则用 Haiku 压缩为核心事件摘要。
+
+     4. 生成角色档案（profile_generator.py）
+
+     输入：character_log（所有提取拼接，截断至 80000 字）+ background_outline
+
+     用 Sonnet 生成结构化 JSON：
+     {
+       "name": "...",
+       "basic_info": "...",
+       "appearance": "...",
+       "personality_core": "...",
+       "speech_patterns": ["至少5条"],
+       "catchphrases": ["口头禅/习惯动作"],
+       "key_experiences": ["按时间线，含核心对话"],
+       "relationships": [...],
+       "example_dialogues": ["5条以上例句"],
+       "world_background": "..."
+     }
+
+     限制：档案总字数 ≤ 8000 字，强制模型压缩。
+
+     5. SillyTavern V2 格式化（sillytavern.py）
+
+     映射规则：
+
+     ┌───────────────────────────────────────────────────────┬──────────────────
+     ┐
+     │                       内部字段                        │    ST V2 字段
+     │
+     ├───────────────────────────────────────────────────────┼──────────────────
+     ┤
+     │ name                                                  │ data.name
+     │
+     ├───────────────────────────────────────────────────────┼──────────────────
+     ┤
+     │ appearance + personality_core                         │ data.description
+     │
+     ├───────────────────────────────────────────────────────┼──────────────────
+     ┤
+     │ personality_core 一句话                               │ data.personality
+     │
+     ├───────────────────────────────────────────────────────┼──────────────────
+     ┤
+     │ world_background                                      │ data.scenario
+     │
+     ├───────────────────────────────────────────────────────┼──────────────────
+     ┤
+     │ example_dialogues[0]                                  │ data.first_mes
+     │
+     ├───────────────────────────────────────────────────────┼──────────────────
+     ┤
+     │ example_dialogues 转 <START>\n{{user}}:               │ data.mes_example
+     │
+     │ ...\n{{char}}: ...                                    │
+     │
+     └───────────────────────────────────────────────────────┴──────────────────
+     ┘
+
+     输出文件：output/{novel_name}/{character_name}_card.json
+
+     关键实现细节
+
+     API 调用（utils.py）
+
+     使用 tenacity 重试：
+     - 重试条件：RateLimitError / APIStatusError(5xx)
+     - 重试次数：3次，指数退避
+     - 单章超 token 限制时：截断到 max_chapter_chars=6000 字并记录警告
+
+     配置（.env.example）
+
+     ANTHROPIC_API_KEY=sk-ant-...
+     EXTRACT_MODEL=claude-haiku-4-5
+     PROFILE_MODEL=claude-sonnet-4-6
+     CHUNK_SIZE=4000
+     CHUNK_OVERLAP=200
+
+     config.py 用 dataclass 管理，支持从环境变量覆盖。
+
+     CLI 接口（main.py）
+
+     python main.py \
+       --novel path/to/novel.txt \
+       --character "林黛玉" \
+       --aliases "黛玉,颦儿,潇湘妃子" \
+       --output output/ \
+       --test           # 只处理前5章验证质量
+       --resume         # 从 progress.json 断点续传
+
+     文件创建顺序
+
+     1. requirements.txt + .env.example（无依赖）
+     2. config.py（依赖 dotenv）
+     3. utils.py（依赖 anthropic + tenacity）
+     4. text_processor.py（纯文本逻辑）
+     5. sillytavern.py（纯格式化）
+     6. extractor.py（依赖 config + utils）
+     7. profile_generator.py（依赖 config + utils）
+     8. main.py（组合所有模块）
+
+     验证方案
+
+     1. 准备一段测试小说文本（≥5章）
+     2. 运行 python main.py --novel test.txt --character 主角 --test
+     3. 检查 output/ 目录：
+       - progress.json 是否包含5章的 summary 和 extraction
+       - background_outline.txt 内容是否合理
+       - {character}_card.json 是否符合 SillyTavern V2 spec
+     4. 将 JSON 文件导入 SillyTavern 验证角色卡可正常使用
+
+● Bash(mkdir -p "C:/Users/wangx/novel-character-extractor")
+  ⎿  Done
+
+● Write(requirements.txt)
+  ⎿  Wrote 4 lines to requirements.txt
+      1 anthropic>=0.40.0
+      2 tenacity>=8.2.3
+      3 python-dotenv>=1.0.1
+      4 rich>=13.7.0
+
+● Write(.env.example)
+  ⎿  Wrote 24 lines to .env.example
+      1 # Anthropic API Key
+      2 ANTHROPIC_API_KEY=sk-ant-your-key-here
+      3 
+      4 # Model settings
+      5 # Extraction model (cost-effective, for per-chapter processing)
+      6 EXTRACT_MODEL=claude-haiku-4-5
+      7 
+      8 # Profile generation model (high quality, for final card)
+      9 PROFILE_MODEL=claude-sonnet-4-6
+     … +14 lines (ctrl+o to expand)
+
+● Write(config.py)
+  ⎿  Wrote 44 lines to config.py
+       1 from dataclasses import dataclass
+       2 import os
+       3 from dotenv import load_dotenv
+       4 
+       5 load_dotenv()
+       6 
+       7 
+       8 @dataclass
+       9 class Config:
+      10     # Models
+     … +41 lines (ctrl+o to expand)
+
+● Write(utils.py)
+  ⎿  Wrote 120 lines to utils.py
+       1 import json
+       2 import logging
+       3 import time
+       4 from pathlib import Path
+       5 from typing import Any
+       6 
+       7 import anthropic
+       8 from tenacity import (
+       9     retry,
+      10     retry_if_exception_type,
+     … +117 lines (ctrl+o to expand)
+● Write(text_processor.py)
+  ⎿  Wrote 79 lines to text_processor.py
+       1 import re
+       2 from dataclasses import dataclass
+       3 
+       4 from config import Config
+       5 
+       6 # Common Chinese chapter heading patterns
+       7 CHAPTER_PATTERN = re.compile(
+       8     r"^(第[零一二三四五六七八九十百千万\d]+[章回节卷集篇].*)",
+       9     re.MULTILINE,
+      10 )
+     … +77 lines (ctrl+o to expand)
+
+● Write(sillytavern.py)
+  ⎿  Wrote 106 lines to sillytavern.py
+       2 from typing import Any
+       3 
+       4 
+       5 SILLYTAVERN_SPEC = "chara_card_v2"
+       6 SILLYTAVERN_SPEC_VERSION = "2.0"
+       8 
+       9 def _build_mes_example(dialogues: list[str], character_name: str
+         ) -> str:
+      10     """Convert dialogue examples to SillyTavern mes_example form
+         at."""
+     … +110 lines (ctrl+o to expand)
+
+● Write(extractor.py)
+  ⎿  Wrote 160 lines to extractor.py
+       1 import json
+       2 import logging
+       3 from pathlib import Path
+       4 
+       5 import anthropic
+       6 
+       7 from config import Config
+       8 from text_processor import Chapter
+       9 from utils import (
+      10     build_accumulated_summary,
+     … +175 lines (ctrl+o to expand)
+
+● Write(profile_generator.py)
+  ⎿  Wrote 136 lines to profile_generator.py
+       1 import json
+       2 import logging
+       3 from pathlib import Path
+       4 
+       5 import anthropic
+       6 
+       7 from config import Config
+       8 from utils import call_api, parse_json_response, truncate_text
+       9 
+      10 logger = logging.getLogger(__name__)
+     … +141 lines (ctrl+o to expand)
+
+● Write(main.py)
+  ⎿  Wrote 200 lines to main.py
+      1 #!/usr/bin/env python3
+      2 """
+      3 novel-character-extractor — 从百万字小说生成 SillyTavern 角色卡
+      4 
+      5 用法示例：
+      6   python main.py --novel novel.txt --character 林黛玉 --aliases "
+        黛玉,颦儿,潇湘妃子"
+      7   python main.py --novel novel.txt --character 林黛玉 --test
+      8   python main.py --novel novel.txt --character 林黛玉 --resume
+      9 """
+     … +200 lines (ctrl+o to expand)
+
+● 验证项目结构完整性：
+
+  Listed 1 directory (ctrl+o to expand)
+
+● Bash(cd "C:/Users/wangx/novel-character-extractor" && python -c "
+      import ast, sys…)
+  ⎿  Error: Exit code 1
+     Traceback (most recent call last):
+       File "<string>", line 8, in <module>
+         ast.parse(fp.read())
+                   ~~~~~~~^^
+     UnicodeDecodeError: 'gbk' codec can't decode byte 0x82 in position 2499: 
+     illegal multibyte sequence
+     OK  config.py
+
+● Bash(cd "C:/Users/wangx/novel-character-extractor" && python -c "
+      import ast, sys…)
+  ⎿  OK  config.py
+     OK  utils.py
+     OK  text_processor.py
+     … +5 lines (ctrl+o to expand)
+
+● 所有文件语法检查通过。项目已完整创建在
+  C:\Users\wangx\novel-character-extractor\：
+
+  文件清单：
+  - requirements.txt — 依赖：anthropic, tenacity, python-dotenv, rich
+  - .env.example — 配置模板
+  - config.py — 配置管理（支持 .env 覆盖）
+  - utils.py — 重试逻辑、JSON解析、文本截断等工具函数
+  - text_processor.py — 章节检测/切分 + 别名替换
+  - extractor.py — 滚动上下文提取引擎（每章处理后立即写入 progress.json）
+  - profile_generator.py — 角色档案生成
+  - sillytavern.py — SillyTavern V2 格式化
+  - main.py — CLI 入口
+
+  快速开始：
+
+  cd C:\Users\wangx\novel-character-extractor
+
+  # 1. 安装依赖
+  pip install -r requirements.txt
+
+  # 2. 配置 API Key
+  copy .env.example .env
+  # 编辑 .env，填入 ANTHROPIC_API_KEY
+
+  # 3. 先用测试模式验证前5章
+  python main.py --novel 你的小说.txt --character 角色名 --aliases "别名1,别名2"
+  --test
+
+  # 4. 验证质量后全量运行
+  python main.py --novel 你的小说.txt --character 角色名 --aliases "别名1,别名2"
+
+  # 5. 若中途中断，加 --resume 继续（默认已开启）
+  python main.py --novel 你的小说.txt --character 角色名 --resume
+
+  生成的角色卡在 output/<小说名>/<角色名>_card.json，直接导入 SillyTavern
+  即可使用。
+
+✻ Brewed for 13m 12s
+
+❯ /export                                                                       
+  ⎿  Conversation exported to:
+     C:\Users\wangx\novel-character-extractor\conversation-2026-06-12-083201.txt
+
+※ recap: Built a Python CLI tool at novel-character-extractor that extracts character profiles from Chinese novels and outputs SillyTavern V2 JSON cards. Next: install dependencies and test it with a sample novel file. (disable recaps in /config)
+
+❯ 需要更改，我们使用的openAI的api                                               
+
+  Listed 1 directory (ctrl+o to expand)
+
+● 需要把整个项目从 Anthropic SDK 切换到 OpenAI SDK。我来修改所有涉及 API
+  调用的文件。
+
+● Write(requirements.txt)
+  ⎿  Added 1 line, removed 1 line
+      1 -anthropic>=0.40.0                                               
+      1 +openai>=1.30.0                                                  
+      2  tenacity>=8.2.3
+      3  python-dotenv>=1.0.1
+      4  rich>=13.7.0
+
+● Write(.env.example)
+  ⎿  Added 7 lines, removed 4 lines
+       1 -# Anthropic API Key                                            
+       2 -ANTHROPIC_API_KEY=sk-ant-your-key-here                         
+       1 +# OpenAI API Key                                               
+       2 +OPENAI_API_KEY=sk-your-key-here                                
+       3  
+       4 +# Optional: custom base URL (e.g. for Azure OpenAI or compatibl
+         +e endpoints)                                                   
+       5 +# OPENAI_BASE_URL=https://api.openai.com/v1                    
+       6 +                                                               
+       7  # Model settings
+       8  # Extraction model (cost-effective, for per-chapter processing)
+       6 -EXTRACT_MODEL=claude-haiku-4-5                                 
+       9 +EXTRACT_MODEL=gpt-4o-mini                                      
+      10  
+      11  # Profile generation model (high quality, for final card)
+       9 -PROFILE_MODEL=claude-sonnet-4-6                                
+      12 +PROFILE_MODEL=gpt-4o                                           
+      13  
+      14  # Text processing settings
+      15  CHUNK_SIZE=4000
+● Write(config.py)
+  ⎿  Added 2 lines, removed 2 lines
+       8  @dataclass
+       9  class Config:
+      10      # Models
+      11 -    extract_model: str = "claude-haiku-4-5"                    
+      12 -    profile_model: str = "claude-sonnet-4-6"                   
+      11 +    extract_model: str = "gpt-4o-mini"                         
+      12 +    profile_model: str = "gpt-4o"                              
+      13  
+      14      # Text processing
+      15      chunk_size: int = 4000
+
+● Write(utils.py)
+  ⎿  Added 8 lines, removed 18 lines
+       4  from pathlib import Path
+       5  from typing import Any
+       6  
+       7 -import anthropic                                               
+       7 +import openai                                                  
+       8  from tenacity import (
+       9      retry,
+      10      retry_if_exception_type,
+     ...
+      25      )
+      26  
+      27  
+      28 -def _is_retryable(exc: BaseException) -> bool:                 
+      29 -    if isinstance(exc, anthropic.RateLimitError):              
+      30 -        return True                                            
+      31 -    if isinstance(exc, anthropic.APIStatusError) and exc.status
+         -_code >= 500:                                                  
+      32 -        return True                                            
+      33 -    return False                                               
+      34 -                                                               
+      35 -                                                               
+      28  def make_retry_decorator(max_retries: int = 3):
+      29      return retry(
+      38 -        retry=retry_if_exception_type((anthropic.RateLimitError
+         -, anthropic.InternalServerError)),                             
+      30 +        retry=retry_if_exception_type((openai.RateLimitError, o
+         +penai.InternalServerError)),                                   
+      31          stop=stop_after_attempt(max_retries),
+      32          wait=wait_exponential(multiplier=1, min=2, max=30),
+      33          before_sleep=before_sleep_log(logger, logging.WARNING),
+     ...
+      36  
+      37  
+      38  def call_api(
+      47 -    client: anthropic.Anthropic,                               
+      39 +    client: openai.OpenAI,                                     
+      40      model: str,
+      41      messages: list[dict],
+      42      system: str,
+      43      max_tokens: int = 4096,
+      44      max_retries: int = 3,
+      45  ) -> str:
+      54 -    """Call the API with retry logic, returns response text."""
+      46 +    """Call the OpenAI API with retry logic, returns response t
+         +ext."""                                                        
+      47  
+      48      @make_retry_decorator(max_retries)
+      49      def _call():
+      58 -        response = client.messages.create(                     
+      50 +        full_messages = [{"role": "system", "content": system}]
+         + + messages                                                    
+      51 +        response = client.chat.completions.create(             
+      52              model=model,
+      53              max_tokens=max_tokens,
+      61 -            system=system,                                     
+      62 -            messages=messages,                                 
+      54 +            messages=full_messages,                            
+      55          )
+      64 -        return response.content[0].text                        
+      56 +        return response.choices[0].message.content             
+      57  
+      58      return _call()
+      59  
+     ...
+      64      # Strip markdown code fences if present
+      65      if text.startswith("```"):
+      66          lines = text.split("\n")
+      75 -        # Remove first and last fence lines                    
+      67          start = 1
+      68          end = len(lines)
+      69          for i in range(len(lines) - 1, 0, -1):
+     ...
+      79      if len(text) <= max_chars:
+      80          return text
+      81      truncated = text[:max_chars]
+      91 -    # Try to cut at last sentence-ending punctuation           
+      82      for punct in ("。", "！", "？", "\n"):
+      83          idx = truncated.rfind(punct)
+      84          if idx > max_chars * 0.8:
+
+● Write(extractor.py)
+  ⎿  Added 2 lines, removed 2 lines
+      2  import logging
+      3  from pathlib import Path
+      4  
+      5 -import anthropic                                                
+      5 +import openai                                                   
+      6  
+      7  from config import Config
+      8  from text_processor import Chapter
+     ...
+      40  
+      41  
+      42  class RollingExtractor:
+      43 -    def __init__(self, config: Config, character_name: str, cli
+         -ent: anthropic.Anthropic):                                     
+      43 +    def __init__(self, config: Config, character_name: str, cli
+         +ent: openai.OpenAI):                                           
+      44          self.config = config
+      45          self.character_name = character_name
+      46          self.client = client
+
+● Write(profile_generator.py)
+  ⎿  Added 2 lines, removed 4 lines
+      2  import logging
+      3  from pathlib import Path
+      4  
+      5 -import anthropic                                                
+      5 +import openai                                                   
+      6  
+      7  from config import Config
+      8  from utils import call_api, parse_json_response, truncate_text
+     ...
+      48  
+      49  
+      50  class ProfileGenerator:
+      51 -    def __init__(self, config: Config, client: anthropic.Anthro
+         -pic):                                                          
+      51 +    def __init__(self, config: Config, client: openai.OpenAI): 
+      52          self.config = config
+      53          self.client = client
+      54  
+     ...
+      83          character_name: str,
+      84      ) -> dict:
+      85          """Generate the final character profile JSON."""
+      86 -        # Build background outline from chapter summaries      
+      86          background_outline = "\n\n".join(
+      87              f"[第{i + 1}章] {s.strip()}"
+      88              for i, s in enumerate(chapter_summaries)
+     ...
+      90          )
+      91          background_outline = self.compress_outline(background_o
+          utline)
+      92  
+      94 -        # Build character log                                  
+      93          character_log = self.build_character_log(character_extr
+          actions)
+      94  
+      95          if not character_log.strip():
+
+● Write(main.py)
+  ⎿  Added 9 lines, removed 6 lines
+      15  import sys
+      16  from pathlib import Path
+      17  
+      18 -import anthropic                                               
+      18 +import openai                                                  
+      19  from rich.console import Console
+      20  from rich.panel import Panel
+      21  
+     ...
+      62      )
+      63      parser.add_argument(
+      64          "--extract-model",
+      65 -        help="提取阶段模型（覆盖配置，默认: claude-haiku-4-5）"
+         -,                                                              
+      65 +        help="提取阶段模型（覆盖配置，默认: gpt-4o-mini）",    
+      66      )
+      67      parser.add_argument(
+      68          "--profile-model",
+      69 -        help="档案生成模型（覆盖配置，默认: claude-sonnet-4-6）
+         -",                                                             
+      69 +        help="档案生成模型（覆盖配置，默认: gpt-4o）",         
+      70      )
+      71      parser.add_argument("--verbose", "-v", action="store_true",
+           help="详细日志")
+      72      return parser.parse_args()
+     ...
+       98      config.output_dir = args.output
+       99  
+      100      # Validate API key
+      101 -    api_key = os.getenv("ANTHROPIC_API_KEY")                  
+      101 +    api_key = os.getenv("OPENAI_API_KEY")                     
+      102      if not api_key:
+      103 -        console.print("[red]错误：未设置 ANTHROPIC_API_KEY 环 
+          -境变量[/red]")                                                
+      103 +        console.print("[red]错误：未设置 OPENAI_API_KEY 环境变
+          +量[/red]")                                                    
+      104          console.print("请复制 .env.example 为 .env 并填写 API 
+           Key")
+      105          sys.exit(1)
+      106  
+      107 +    # Support custom base URL (e.g. for compatible endpoints) 
+      108 +    base_url = os.getenv("OPENAI_BASE_URL")                   
+      109 +    client = openai.OpenAI(api_key=api_key, base_url=base_url)
+      110 +                                                              
+      111      console.print(
+      112          Panel.fit(
+      113              f"[bold]小说角色档案提取器[/bold]\n"
+     ...
+      147      output_dir.mkdir(parents=True, exist_ok=True)
+      148  
+      149      # 3. Rolling context extraction
+      146 -    client = anthropic.Anthropic(api_key=api_key)             
+      150      extractor = RollingExtractor(config, args.character, clien
+           t)
+      151  
+      152      console.print("[blue]开始逐章提取角色信息...[/blue]")
+
+● 最后做一次语法验证：
+
+● Bash(cd "C:/Users/wangx/novel-character-extractor" && python -c "
+      import ast, sys…)
+  ⎿  OK  config.py
+     OK  utils.py
+     OK  text_processor.py
+     … +5 lines (ctrl+o to expand)
+
+● 全部改完了，变更摘要：
+
+  ┌──────────────────────┬───────────────────────────────────────────────────┐
+  │         文件         │                       改动                        │
+  ├──────────────────────┼───────────────────────────────────────────────────┤
+  │ requirements.txt     │ anthropic → openai>=1.30.0                        │
+  ├──────────────────────┼───────────────────────────────────────────────────┤
+  │ .env.example         │ ANTHROPIC_API_KEY → OPENAI_API_KEY；默认模型改为  │
+  │                      │ gpt-4o-mini / gpt-4o                              │
+  ├──────────────────────┼───────────────────────────────────────────────────┤
+  │ config.py            │ 默认模型更新                                      │
+  ├──────────────────────┼───────────────────────────────────────────────────┤
+  │                      │ anthropic.Anthropic →                             │
+  │ utils.py             │ openai.OpenAI；client.messages.create →           │
+  │                      │ client.chat.completions.create；system 消息放入   │
+  │                      │ messages 列表首位                                 │
+  ├──────────────────────┼───────────────────────────────────────────────────┤
+  │ extractor.py         │ 类型注解和导入改为 openai.OpenAI                  │
+  ├──────────────────────┼───────────────────────────────────────────────────┤
+  │ profile_generator.py │ 同上                                              │
+  ├──────────────────────┼───────────────────────────────────────────────────┤
+  │ main.py              │ 读取 OPENAI_API_KEY；支持                         │
+  │                      │ OPENAI_BASE_URL（兼容第三方 OpenAI 兼容接口）     │
+  └──────────────────────┴───────────────────────────────────────────────────┘
+
+  使用方式不变，只需在 .env 里填 OPENAI_API_KEY。如果你用的是 OpenAI
+  兼容接口（如 Azure、DeepSeek 等），额外设置 OPENAI_BASE_URL 即可。
+
+✻ Cogitated for 4m 1s
+
+※ recap: 正在构建从小说提取角色信息并生成 SillyTavern 角色卡的命令行工具，已完成所有代码并切换到 OpenAI API。下一步：复制 .env.example 为 .env，填入 OPENAI_API_KEY，运行测试验证效果。 (disable recaps in /config)
+
+❯ 生成一个readme文件                                                            
+
+● Write(README.md)
+  ⎿  Wrote 161 lines to README.md
+       2 # 小说角色档案提取器
+       3 从百万字小说中自动提取目标角色信息，生成可直接导入 [SillyTavern]
+         (https://github.com/SillyTavern/SillyTavern) 的角色卡 JSON 文件
+       4 。
+       5 ## 功能特性
+       6 
+         固定字数切分（支持重叠防止截断）"等中文章节标记；无章节标记时按
+       8 - **滚动上下文提取**：顺序处理每章，维护累积摘要保持故事连续性
+       9 - **断点续传**：每章处理后立即保存进度，中断后可从断点继续
+      10 - **别名消解**：处理前自动将角色别名统一替换为正式名，降低歧义
+     … +160 lines (ctrl+o to expand)
+
+● README
+  已生成，包含：安装配置、完整命令示例、所有参数说明、输出文件结构、SillyTavern
+  导入步骤、处理流程图，以及常见问题解答（包含 DeepSeek 等兼容接口的配置示例）。
+
+✻ Worked for 1m 3s
+
+※ recap: 项目已完整创建：从小说提取角色信息并生成 SillyTavern 角色卡，当前使用 OpenAI 兼容接口（已配置为 DeepSeek）。下一步：准备小说文本，运行 `python main.py --novel 小说.txt --character 角色名 --test` 验证效果。 (disable recaps in /config)
+
+❯ # OpenAI API Key                                                              
+  OPENAI_API_KEY=sk-                                                            
+                                                                                
+  # Optional: custom base URL (e.g. for Azure OpenAI or compatible endpoints)   
+  OPENAI_BASE_URL=https://ai.yxkl.cloud                                         
+  # Model settings                                                              
+  # Extraction model (cost-effective, for per-chapter processing)               
+  EXTRACT_MODEL=deepseek-v4-flash                                               
+                                                                                
+  # Profile generation model (high quality, for final card)                     
+  PROFILE_MODEL=deepseek-v4-flash                                               
+
+  Read 2 files (ctrl+o to expand)
+
+● 看起来你把 .env 里的 API Key 改成了 sk-（空白）。我注意到你分享的内容里 Key
+  是不完整的——这应该是故意脱敏处理，没问题。
+
+  .env 文件目前配置：
+  - OPENAI_BASE_URL=https://ai.yxkl.cloud ✓
+  - EXTRACT_MODEL=deepseek-v4-flash ✓
+  - PROFILE_MODEL=deepseek-v4-flash ✓
+  - OPENAI_API_KEY=sk-（需要填入完整 Key）
+
+  只需把 .env 第2行的 sk- 补全为你的完整 API Key，然后就可以运行了：
+
+  python main.py --novel 你的小说.txt --character 角色名 --test
+
+  有什么需要调整的吗？
+
+✻ Brewed for 28s
+
+❯ 11:20:40 [INFO] 共 228 章待处理（已完成 0 章）                                
+  ⠏ 处理: 第一节 胜利 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━   0/22811:20:46  
+  [INFO] Retrying request to /chat/completions in 0.466709 seconds              
+  ⠇ 处理: 第一节 胜利 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━   0/22811:20:51  
+  [INFO] Retrying request to /chat/completions in 0.832066 seconds              
+  Traceback (most recent call last):                                            
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\httpx\_ 
+  transports\default.py", line 72, in map_httpcore_exceptions                   
+      yield                                                                     
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\httpx\_ 
+  transports\default.py", line 236, in handle_request                           
+      resp = self._pool.handle_request(req)                                     
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\httpcor 
+  e\_sync\connection_pool.py", line 256, in handle_request                      
+      raise exc from None                                                       
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\httpcor 
+  e\_sync\connection_pool.py", line 236, in handle_request                      
+      response = connection.handle_request(                                     
+          pool_request.request                                                  
+      )                                                                         
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\httpcor 
+  e\_sync\http_proxy.py", line 316, in handle_request                           
+      stream = stream.start_tls(**kwargs)                                       
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\httpcor 
+  e\_sync\http11.py", line 376, in start_tls                                    
+      return self._stream.start_tls(ssl_context, server_hostname, timeout)      
+             ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^      
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\httpcor 
+  e\_backends\sync.py", line 154, in start_tls                                  
+      with map_exceptions(exc_map):                                             
+           ~~~~~~~~~~~~~~^^^^^^^^^                                              
+    File "C:\miniconda3\Lib\contextlib.py", line 162, in __exit__               
+      self.gen.throw(value)                                                     
+      ~~~~~~~~~~~~~~^^^^^^^                                                     
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\httpcor 
+  e\_exceptions.py", line 14, in map_exceptions                                 
+      raise to_exc(exc) from exc                                                
+  httpcore.ConnectTimeout: _ssl.c:1015: The handshake operation timed out       
+                                                                                
+  The above exception was the direct cause of the following exception:          
+                                                                                
+  Traceback (most recent call last):                                            
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\openai\ 
+  _base_client.py", line 1037, in request                                       
+      response = self._send_request(                                            
+          request,                                                              
+          stream=stream or self._should_stream_response_body(request=request),  
+          **kwargs,                                                             
+      )                                                                         
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\openai\ 
+  _client.py", line 440, in _send_request                                       
+      return self._send_with_auth_retry(request, stream=stream, **kwargs)       
+             ~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^       
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\openai\ 
+  _client.py", line 418, in _send_with_auth_retry                               
+      response = super()._send_request(request, stream=stream, **kwargs)        
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\openai\ 
+  _base_client.py", line 964, in _send_request                                  
+      return self._client.send(request, stream=stream, **kwargs)                
+             ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^                
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\httpx\_ 
+  client.py", line 926, in send                                                 
+      response = self._send_handling_auth(                                      
+          request,                                                              
+      ...<2 lines>...                                                           
+          history=[],                                                           
+      )                                                                         
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\httpx\_ 
+  client.py", line 954, in _send_handling_auth                                  
+      response = self._send_handling_redirects(                                 
+          request,                                                              
+          follow_redirects=follow_redirects,                                    
+          history=history,                                                      
+      )                                                                         
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\httpx\_ 
+  client.py", line 991, in _send_handling_redirects                             
+      response = self._send_single_request(request)                             
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\httpx\_ 
+  client.py", line 1027, in _send_single_request                                
+      response = transport.handle_request(request)                              
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\httpx\_ 
+  transports\default.py", line 235, in handle_request                           
+      with map_httpcore_exceptions():                                           
+           ~~~~~~~~~~~~~~~~~~~~~~~^^                                            
+    File "C:\miniconda3\Lib\contextlib.py", line 162, in __exit__               
+      self.gen.throw(value)                                                     
+      ~~~~~~~~~~~~~~^^^^^^^                                                     
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\httpx\_ 
+  transports\default.py", line 89, in map_httpcore_exceptions                   
+      raise mapped_exc(message) from exc                                        
+  httpx.ConnectTimeout: _ssl.c:1015: The handshake operation timed out          
+                                                                                
+  The above exception was the direct cause of the following exception:          
+                                                                                
+  Traceback (most recent call last):                                            
+    File "C:\Users\wangx\novel-character-extractor\main.py", line 203, in       
+  <module>                                                                      
+      main()                                                                    
+      ~~~~^^                                                                    
+    File "C:\Users\wangx\novel-character-extractor\main.py", line 153, in main  
+      progress = extractor.process(                                             
+          chapters,                                                             
+      ...<2 lines>...                                                           
+          resume=args.resume,                                                   
+      )                                                                         
+    File "C:\Users\wangx\novel-character-extractor\extractor.py", line 146, in  
+  process                                                                       
+      chapter_summary, character_extraction = self._extract_chapter(            
+                                              ~~~~~~~~~~~~~~~~~~~~~^            
+          chapter, accumulated                                                  
+          ^^^^^^^^^^^^^^^^^^^^                                                  
+      )                                                                         
+      ^                                                                         
+    File "C:\Users\wangx\novel-character-extractor\extractor.py", line 81, in   
+  _extract_chapter                                                              
+      response_text = call_api(                                                 
+          self.client,                                                          
+      ...<4 lines>...                                                           
+          max_retries=self.config.max_retries,                                  
+      )                                                                         
+    File "C:\Users\wangx\novel-character-extractor\utils.py", line 58, in       
+  call_api                                                                      
+      return _call()                                                            
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 331, in wrapped_f                                        
+      return copy(f, *args, **kw)                                               
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 470, in __call__                                         
+      do = self.iter(retry_state=retry_state)                                   
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 371, in iter                                             
+      result = action(retry_state)                                              
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 393, in <lambda>                                         
+      self._add_action_func(lambda rs: rs.outcome.result())                     
+                                       ~~~~~~~~~~~~~~~~~^^                      
+    File "C:\miniconda3\Lib\concurrent\futures\_base.py", line 449, in result   
+      return self.__get_result()                                                
+             ~~~~~~~~~~~~~~~~~^^                                                
+    File "C:\miniconda3\Lib\concurrent\futures\_base.py", line 401, in          
+  __get_result                                                                  
+      raise self._exception                                                     
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 473, in __call__                                         
+      result = fn(*args, **kwargs)                                              
+    File "C:\Users\wangx\novel-character-extractor\utils.py", line 51, in _call 
+      response = client.chat.completions.create(                                
+          model=model,                                                          
+          max_tokens=max_tokens,                                                
+          messages=full_messages,                                               
+      )                                                                         
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\openai\ 
+  _utils\_utils.py", line 298, in wrapper                                       
+      return func(*args, **kwargs)                                              
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\openai\ 
+  resources\chat\completions\completions.py", line 1251, in create              
+      return self._post(                                                        
+             ~~~~~~~~~~^                                                        
+          "/chat/completions",                                                  
+          ^^^^^^^^^^^^^^^^^^^^                                                  
+      ...<52 lines>...                                                          
+          stream_cls=Stream[ChatCompletionChunk],                               
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^                               
+      )                                                                         
+      ^                                                                         
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\openai\ 
+  _base_client.py", line 1332, in post                                          
+      return cast(ResponseT, self.request(cast_to, opts, stream=stream,         
+  stream_cls=stream_cls))                                                       
+                                                                                
+  ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^             
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\openai\ 
+  _base_client.py", line 1055, in request                                       
+      raise APITimeoutError(request=request) from err                           
+  openai.APITimeoutError: Request timed out.                                    
+
+  Read 1 file (ctrl+o to expand)
+
+● 两个问题：
+
+  1. ConnectTimeout：SSL 握手超时，说明连接 ai.yxkl.cloud
+  较慢，默认超时（60s）不够用
+  2. 重试没覆盖 APITimeoutError：超时不在重试白名单里，触发一次就直接报错退出
+
+  两处都在 utils.py 修复：
+
+● Update(utils.py)
+  ⎿  Added 7 lines, removed 2 lines
+      27  
+      28  def make_retry_decorator(max_retries: int = 3):
+      29      return retry(
+      30 -        retry=retry_if_exception_type((openai.RateLimitError, o
+         -penai.InternalServerError)),                                   
+      30 +        retry=retry_if_exception_type((                        
+      31 +            openai.RateLimitError,                             
+      32 +            openai.InternalServerError,                        
+      33 +            openai.APITimeoutError,                            
+      34 +            openai.APIConnectionError,                         
+      35 +        )),                                                    
+      36          stop=stop_after_attempt(max_retries),
+      32 -        wait=wait_exponential(multiplier=1, min=2, max=30),    
+      37 +        wait=wait_exponential(multiplier=2, min=3, max=60),    
+      38          before_sleep=before_sleep_log(logger, logging.WARNING),
+      39          reraise=True,
+      40      )
+
+● Update(utils.py)
+  ⎿  Added 1 line
+      57              model=model,
+      58              max_tokens=max_tokens,
+      59              messages=full_messages,
+      60 +            timeout=120,                                       
+      61          )
+      62          return response.choices[0].message.content
+      63  
+
+● 重新运行即可，progress.json 已有的进度会自动续传，不需要从头开始。
+
+  两处修改：
+  - 重试范围：新增 APITimeoutError 和
+  APIConnectionError，超时后自动重试（最多3次，间隔3~60秒递增）
+  - 单次请求超时：从默认60秒提升到 timeout=120，给网络抖动留出余量
+
+✻ Crunched for 39s
+
+❯ 是否需要加 v1  或 competetion                                                 
+
+● Bash(curl -s -o /dev/null -w "%{http_code}" --max-time 10
+      "https://ai.yxkl.cloud/v1/models" -H "Authorization: Bearer
+      sk-dHc1Xykjs4HuwMTBqGFXGUOVg0s2OD6RVtgFKvb94n8g…)
+  ⎿  401
+
+● /v1 路径已经存在（返回 401 是认证问题，说明接口本身通的）。
+
+  现在再看看 .env 里的 OPENAI_BASE_URL：
+
+● Bash(curl -s -o /dev/null -w "%{http_code}" --max-time 10
+      "https://ai.yxkl.cloud/v1/chat/completions" -H "Authorization: Bearer
+      sk-dHc1Xykjs4HuwMTBqGFXGUOVg0s2OD6RVt…)  ⎿  401
+
+● 接口路径是通的（401 = 认证失败，不是路径不存在），说明：
+
+  - https://ai.yxkl.cloud 作为 OPENAI_BASE_URL 不需要加 /v1，OpenAI SDK
+  会自动补全
+  - 返回 401 说明 .env 里的 API Key 已经失效或者是你之前脱敏处理过的
+
+  不需要改代码，只需确认 .env 里填的是完整有效的 Key：
+
+  OPENAI_API_KEY=sk-你的完整Key
+  OPENAI_BASE_URL=https://ai.yxkl.cloud
+
+  重新运行就可以了。
+
+✻ Worked for 57s
+
+※ recap: 正在为小说生成 SillyTavern 角色卡，项目已完成并切换到 OpenAI 兼容接口。下一步：在 .env 填入有效的完整 API Key，然后运行 python main.py。
+
+❯ 开始逐章提取角色信息...                                                       
+  11:30:15 [INFO] 共 228 章待处理（已完成 0 章）                                
+  ⠇ 处理: 第一节 胜利 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━   0/22811:30:16  
+  [INFO] HTTP Request: POST https://ai.yxkl.cloud/chat/completions "HTTP/1.1    
+  200 OK"                                                                       
+  Traceback (most recent call last):                                            
+    File "C:\Users\wangx\novel-character-extractor\main.py", line 203, in       
+  <module>                                                                      
+      main()                                                                    
+      ~~~~^^                                                                    
+    File "C:\Users\wangx\novel-character-extractor\main.py", line 153, in main  
+      progress = extractor.process(                                             
+          chapters,                                                             
+      ...<2 lines>...                                                           
+          resume=args.resume,                                                   
+      )                                                                         
+    File "C:\Users\wangx\novel-character-extractor\extractor.py", line 146, in  
+  process                                                                       
+      chapter_summary, character_extraction = self._extract_chapter(            
+                                              ~~~~~~~~~~~~~~~~~~~~~^            
+          chapter, accumulated                                                  
+          ^^^^^^^^^^^^^^^^^^^^                                                  
+      )                                                                         
+      ^                                                                         
+    File "C:\Users\wangx\novel-character-extractor\extractor.py", line 81, in   
+  _extract_chapter                                                              
+      response_text = call_api(                                                 
+          self.client,                                                          
+      ...<4 lines>...                                                           
+          max_retries=self.config.max_retries,                                  
+      )                                                                         
+    File "C:\Users\wangx\novel-character-extractor\utils.py", line 64, in       
+  call_api                                                                      
+      return _call()                                                            
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 331, in wrapped_f                                        
+      return copy(f, *args, **kw)                                               
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 470, in __call__                                         
+      do = self.iter(retry_state=retry_state)                                   
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 371, in iter                                             
+      result = action(retry_state)                                              
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 393, in <lambda>                                         
+      self._add_action_func(lambda rs: rs.outcome.result())                     
+                                       ~~~~~~~~~~~~~~~~~^^                      
+    File "C:\miniconda3\Lib\concurrent\futures\_base.py", line 449, in result   
+      return self.__get_result()                                                
+             ~~~~~~~~~~~~~~~~~^^                                                
+    File "C:\miniconda3\Lib\concurrent\futures\_base.py", line 401, in          
+  __get_result                                                                  
+      raise self._exception                                                     
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 473, in __call__                                         
+      result = fn(*args, **kwargs)                                              
+    File "C:\Users\wangx\novel-character-extractor\utils.py", line 62, in _call 
+      return response.choices[0].message.content                                
+             ^^^^^^^^^^^^^^^^                                                   
+  AttributeError: 'str' object has no attribute 'choices'                       
+
+  Read 1 file (ctrl+o to expand)
+
+● 日志显示请求打到了 https://ai.yxkl.cloud/chat/completions（缺少
+  /v1），说明这个接口需要在 OPENAI_BASE_URL 里手动加上 /v1。
+
+  根本原因：这个兼容接口的路径是 /v1/chat/completions，但 OpenAI SDK 对 base_url
+  的处理有一个规则——如果 URL 末尾没有 /v1，SDK 
+  不会自动补（只有官方域名才自动补）。
+
+● Update(.env)
+  ⎿  Added 1 line, removed 1 line
+      2  OPENAI_API_KEY=sk-dHc1Xykjs4HuwMTBqGFXGUOVg0s2OD6RVtgFKvb94n8gPU
+         L
+      3  
+      4  # Optional: custom base URL (e.g. for Azure OpenAI or compatible
+          endpoints)
+      5 -OPENAI_BASE_URL=https://ai.yxkl.cloud                           
+      5 +OPENAI_BASE_URL=https://ai.yxkl.cloud/v1                        
+      6  # Model settings
+      7  # Extraction model (cost-effective, for per-chapter processing)
+      8  EXTRACT_MODEL=deepseek-v4-flash
+
+● .env 已改为：
+
+  OPENAI_BASE_URL=https://ai.yxkl.cloud/v1
+
+  重新运行即可。progress.json
+  里没有保存任何已完成的章节（第一章失败了），所以直接运行不需要加 --no-resume。
+
+✻ Cogitated for 40s
+
+❯ ⠏ 处理: 第一节 胜利 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━   0/22811:31:30  
+  [INFO] HTTP Request: POST https://ai.yxkl.cloud/v1/chat/completions "HTTP/1.1 
+  401 Unauthorized"                                                             
+  Traceback (most recent call last):                                            
+    File "C:\Users\wangx\novel-character-extractor\main.py", line 203, in       
+  <module>                                                                      
+      main()                                                                    
+      ~~~~^^                                                                    
+    File "C:\Users\wangx\novel-character-extractor\main.py", line 153, in main  
+      progress = extractor.process(                                             
+          chapters,                                                             
+      ...<2 lines>...                                                           
+          resume=args.resume,                                                   
+      )                                                                         
+    File "C:\Users\wangx\novel-character-extractor\extractor.py", line 146, in  
+  process                                                                       
+      chapter_summary, character_extraction = self._extract_chapter(            
+                                              ~~~~~~~~~~~~~~~~~~~~~^            
+          chapter, accumulated                                                  
+          ^^^^^^^^^^^^^^^^^^^^                                                  
+      )                                                                         
+      ^                                                                         
+    File "C:\Users\wangx\novel-character-extractor\extractor.py", line 81, in   
+  _extract_chapter                                                              
+      response_text = call_api(                                                 
+          self.client,                                                          
+      ...<4 lines>...                                                           
+          max_retries=self.config.max_retries,                                  
+      )                                                                         
+    File "C:\Users\wangx\novel-character-extractor\utils.py", line 64, in       
+  call_api                                                                      
+      return _call()                                                            
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 331, in wrapped_f                                        
+      return copy(f, *args, **kw)                                               
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 470, in __call__                                         
+      do = self.iter(retry_state=retry_state)                                   
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 371, in iter                                             
+      result = action(retry_state)                                              
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 393, in <lambda>                                         
+      self._add_action_func(lambda rs: rs.outcome.result())                     
+                                       ~~~~~~~~~~~~~~~~~^^                      
+    File "C:\miniconda3\Lib\concurrent\futures\_base.py", line 449, in result   
+      return self.__get_result()                                                
+             ~~~~~~~~~~~~~~~~~^^                                                
+    File "C:\miniconda3\Lib\concurrent\futures\_base.py", line 401, in          
+  __get_result                                                                  
+      raise self._exception                                                     
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\tenacit 
+  y\__init__.py", line 473, in __call__                                         
+      result = fn(*args, **kwargs)                                              
+    File "C:\Users\wangx\novel-character-extractor\utils.py", line 56, in _call 
+      response = client.chat.completions.create(                                
+          model=model,                                                          
+      ...<2 lines>...                                                           
+          timeout=120,                                                          
+      )                                                                         
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\openai\ 
+  _utils\_utils.py", line 298, in wrapper                                       
+      return func(*args, **kwargs)                                              
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\openai\ 
+  resources\chat\completions\completions.py", line 1251, in create              
+      return self._post(                                                        
+             ~~~~~~~~~~^                                                        
+          "/chat/completions",                                                  
+          ^^^^^^^^^^^^^^^^^^^^                                                  
+      ...<52 lines>...                                                          
+          stream_cls=Stream[ChatCompletionChunk],                               
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^                               
+      )                                                                         
+      ^                                                                         
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\openai\ 
+  _base_client.py", line 1332, in post                                          
+      return cast(ResponseT, self.request(cast_to, opts, stream=stream,         
+  stream_cls=stream_cls))                                                       
+                                                                                
+  ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^             
+    File "C:\Users\wangx\AppData\Roaming\Python\Python313\site-packages\openai\ 
+  _base_client.py", line 1105, in request                                       
+      raise self._make_status_error_from_response(err.response) from None       
+  openai.AuthenticationError: Error code: 401 - {'error': {'code': '',          
+  'message': 'Invalid token (request id:                                        
+  202606120331306614589778268d9d6jxGkv3k3)', 'type': 'new_api_error'}}          
+
+  Read 1 file (ctrl+o to expand)
+
+● 路径现在是对的（/v1/chat/completions 返回 401），问题是 API Key 无效。.env
+  第2行的 Key sk-dHc1Xyk... 被平台拒绝了。
+
+  你需要去 ai.yxkl.cloud 重新获取一个有效的 Key，然后更新 .env：
+
+  OPENAI_API_KEY=sk-你的新Key
+
+  可以先用 curl 验证新 Key 是否有效：
+
+  curl https://ai.yxkl.cloud/v1/models \
+    -H "Authorization: Bearer sk-你的新Key"
+
+  返回模型列表说明 Key 正确，再运行程序即可。
+
+✻ Sautéed for 26s
+
+❯ 不要并发，因为存在先后关系                                                    
+
+  Thought for 21s (ctrl+o to expand)
+
+● 现有代码已经是严格顺序执行的——extractor.py 里用的是普通 for
+  循环，每章处理完才进入下一章，不存在并发。
+
+  for chapter in pending:
+      # 先完成这章，拿到 chapter_summary
+      chapter_summary, character_extraction = self._extract_chapter(chapter,
+  accumulated)
+      # 更新累积摘要后，才处理下一章
+      progress["chapter_summaries"].append(chapter_summary)
+      ...
+
+  不需要改任何代码。有其他问题吗？
+
+✻ Baked for 23s
+
+❯ 正在加载小说文本...                                                           
+    文本长度: 1,759,645 字                                                      
+  正在分章...                                                                   
+    共 228 章/段                                                                
+  开始逐章提取角色信息...                                                       
+  11:35:48 [INFO] 共 224 章待处理（已完成 4 章）                                
+  ⠧ 处理: 第六节 晋升 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━   0/22411:36:03  
+  [INFO] HTTP Request: POST https://ai.yxkl.cloud/v1/chat/completions "HTTP/1.1 
+  200 OK"                                                                       
+  11:36:03 [WARNING] 章节 '第六节 晋升' JSON解析失败: Expecting ',' delimiter:  
+  line 3 column 54 (char 232)，使用原始响应                                     
+  ⠋ 处理: 第七节 往事 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━   1/22411:36:27  
+  [INFO] HTTP Request: POST https://ai.yxkl.cloud/v1/chat/completions "HTTP/1.1 
+  200 OK"                                                                       
+  11:36:27 [WARNING] 章节 '第七节 往事' JSON解析失败: Expecting ',' delimiter:  
+  line 3 column 38 (char 280)，使用原始响应                                     
+  ⠧ 处理: 第一节 重返帝都 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━              
+  2/22411:36:44 [INFO] HTTP Request: POST                                       
+  https://ai.yxkl.cloud/v1/chat/completions "HTTP/1.1 200 OK"                   
+  11:36:44 [WARNING] 章节 '第一节 重返帝都' JSON解析失败: Expecting ','         
+  delimiter: line 3 column 76 (char 308)，使用原始响应   中间的提示是什么意思   
+
+  Read 1 file (ctrl+o to expand)
+
+● 这是 JSON 解析失败的警告，意思是：模型返回了内容，但格式不是合法的 JSON。
+
+  原因：模型在 character_extraction 字段里返回了小说原文对话，原文中含有引号（"
+  或 "），破坏了 JSON 结构。比如：
+
+  {
+    "chapter_summary": "...",
+    "character_extraction": "他说："你好"，然后离开了"   ←
+  这里的引号没有转义，JSON 直接断掉
+  }
+
+  当前处理：解析失败时 chapter_summary
+  用原始响应前500字代替，character_extraction
+  置空——也就是这几章的角色提取内容丢失了。
+
+  需要修复这个问题，主要有两个方向：
+
+  1. 让模型不用引号包裹原文（改 prompt，让它用书名号《》或其他方式引用对话）
+  2. 增强解析容错（用正则提取 JSON 字段值，不依赖严格 JSON 解析）
+
+  建议两个都做，最稳妥。要现在修复吗？
+
+✻ Baked for 33s
+
+❯ 修复                                                                          
+
+  Read 1 file (ctrl+o to expand)
+
+● 两处同时修复：改 prompt 避免引号冲突，同时加强 parse_json_response 的容错。
+
+● Update(extractor.py)
+  ⎿  Added 6 lines, removed 2 lines
+      29  当前章节（{chapter_title}）：
+      30  {chapter_content}
+      31  
+      32 -请完成以下任务，严格以JSON格式输出（不要有markdown代码块以外的 
+         -内容）：                                                       
+      32 +请完成以下两项任务，以JSON格式输出：                           
+      33  
+      34 +【重要】输出规则：                                             
+      35 +1. 所有文字内容中不得出现英文双引号（"）。若需引用对话，请使用 
+         +中文书名号或直接描述，例如：他说道「你好」，而非 "你好"。      
+      36 +2. 严格输出JSON，不要有任何额外说明。                          
+      37 +                                                               
+      38  ```json
+      39  {{
+      40    "chapter_summary": "本章约200字摘要，重点记录重大事件、关键信
+          息和故事发展",
+      37 -  "character_extraction": "本章中与{character_name}相关的所有内
+         -容，包括：对话（尽量保留原文）、行为动作、心理活动、外貌描写、 
+         -与其他角色的互动。若本章无目标角色相关内容，返回空字符串。"    
+      41 +  "character_extraction": "本章中与{character_name}相关的所有内
+         +容：对话用「」标注原文、行为动作、心理活动、外貌描写、与其他角 
+         +色的互动。若本章无目标角色相关内容，返回空字符串。"            
+      42  }}
+      43  ```"""
+      44  
+
+● 现在加强 parse_json_response 的容错，增加正则兜底：
+
+  Read 1 file (ctrl+o to expand)
+
+● Update(utils.py)
+  ⎿  Added 1 line
+      1  import json
+      2  import logging
+      3 +import re                                                       
+      4  import time
+      5  from pathlib import Path
+      6  from typing import Any
+
+● Update(utils.py)
+  ⎿  Added 66 lines, removed 4 lines
+      65      return _call()
+      66  
+      67  
+      68 -def parse_json_response(text: str) -> dict[str, Any]:          
+      69 -    """Parse JSON from model response, handling markdown code f
+         -ences."""                                                      
+      68 +def _strip_code_fence(text: str) -> str:                       
+      69 +    """Remove markdown code fences from a string."""           
+      70      text = text.strip()
+      71 -    # Strip markdown code fences if present                    
+      71      if text.startswith("```"):
+      72          lines = text.split("\n")
+      73          start = 1
+     ...
+       77                  end = i
+       78                  break
+       79          text = "\n".join(lines[start:end])
+       81 -    return json.loads(text.strip())                           
+       80 +    return text.strip()                                       
+       81  
+       82  
+       83 +def _extract_field_by_regex(text: str, field: str) -> str:    
+       84 +    """                                                       
+       85 +    Fallback: extract a JSON string field value by regex when 
+          +json.loads fails.                                             
+       86 +    Handles cases where the value contains unescaped quotes.  
+       87 +    Looks for: "field": "...value..." where value ends before 
+          +the next field key.                                           
+       88 +    """                                                       
+       89 +    # Match "field": "<value>" — value captured up to the clos
+          +ing quote before next key or end                              
+       90 +    # Strategy: find the field start, then collect everything 
+          +up to the next JSON key or closing brace                      
+       91 +    pattern = re.compile(                                     
+       92 +        r'"' + re.escape(field) + r'"\s*:\s*"(.*?)(?<!\\)"(?:\
+          +s*[,}])',                                                     
+       93 +        re.DOTALL,                                            
+       94 +    )                                                         
+       95 +    m = pattern.search(text)                                  
+       96 +    if m:                                                     
+       97 +        return m.group(1).replace('\\"', '"')                 
+       98 +                                                              
+       99 +    # Second attempt: grab everything between the field's open
+          +ing quote and the next field                                  
+      100 +    pattern2 = re.compile(                                    
+      101 +        r'"' + re.escape(field) + r'"\s*:\s*"(.*)',           
+      102 +        re.DOTALL,                                            
+      103 +    )                                                         
+      104 +    m2 = pattern2.search(text)                                
+      105 +    if m2:                                                    
+      106 +        raw = m2.group(1)                                     
+      107 +        # Cut at the next JSON key pattern: ", "next_key":    
+      108 +        cut = re.search(r'",\s*"[a-zA-Z_]+":', raw)           
+      109 +        if cut:                                               
+      110 +            return raw[: cut.start()].rstrip('"')             
+      111 +        # Cut at closing brace                                
+      112 +        cut2 = re.search(r'"\s*\}', raw)                      
+      113 +        if cut2:                                              
+      114 +            return raw[: cut2.start()]                        
+      115 +    return ""                                                 
+      116 +                                                              
+      117 +                                                              
+      118 +def parse_json_response(text: str) -> dict[str, Any]:         
+      119 +    """Parse JSON from model response, with regex fallback for
+          + malformed JSON."""                                           
+      120 +    text = _strip_code_fence(text)                            
+      121 +                                                              
+      122 +    # Attempt 1: standard json.loads                          
+      123 +    try:                                                      
+      124 +        return json.loads(text)                               
+      125 +    except json.JSONDecodeError:                              
+      126 +        pass                                                  
+      127 +                                                              
+      128 +    # Attempt 2: replace curly/straight Chinese quotes that br
+          +eak JSON                                                      
+      129 +    cleaned = text.replace("“", "「").replace("”", "」")      
+      130 +    cleaned = cleaned.replace("‘", "「").replace("’", "」")   
+      131 +    try:                                                      
+      132 +        return json.loads(cleaned)                            
+      133 +    except json.JSONDecodeError:                              
+      134 +        pass                                                  
+      135 +                                                              
+      136 +    # Attempt 3: regex field extraction — tolerates unescaped 
+          +quotes inside values                                          
+      137 +    result = {}                                               
+      138 +    for field in ("chapter_summary", "character_extraction"): 
+      139 +        result[field] = _extract_field_by_regex(text, field)  
+      140 +    if result.get("chapter_summary") or result.get("character_
+          +extraction"):                                                 
+      141 +        return result                                         
+      142 +                                                              
+      143 +    raise json.JSONDecodeError("All parse attempts failed", te
+          +xt, 0)                                                        
+      144 +                                                              
+      145 +                                                              
+      146  def truncate_text(text: str, max_chars: int) -> str:
+      147      """Truncate text to max_chars, cutting at a sentence bound
+           ary if possible."""
+      148      if len(text) <= max_chars:
+
+● 语法检查：
+
+● Bash(cd "C:/Users/wangx/novel-character-extractor" && python -c "
+      import ast…)
+  ⎿  OK  utils.py
+     OK  extractor.py
+
+● 修复了两处：
+
+  1. Prompt 层（extractor.py）
+  - 明确禁止模型在 JSON 值里使用英文双引号 "
+  - 要求对话用 「」 书名号代替，从源头避免 JSON 被截断
+
+  2. 解析层三重容错（utils.py）
+  - 第一步：标准 json.loads
+  - 第二步：把中文弯引号 ""'' 替换为 「」 后再解析
+  - 第三步：正则直接提取字段值，完全忽略 JSON 格式约束
+
+  这样即使模型偶尔还是输出了带引号的内容，第三步也能救回来，不会再丢失角色提取内
+  容。
+
+  已有进度（4章）会自动续传，直接重新运行即可。
+
+✻ Worked for 2m 8s
+
+※ recap: 正在为小说角色提取工具修复 JSON 解析失败问题（模型返回内容含引号导致解析断裂），已完成修复，用户重新运行程序即可继续处理剩余224章。
+❯ 感觉总结的一般，重新梳理以下整个逻辑                                          
+
+  Read 2 files (ctrl+o to expand)
+
+● 问题的核心清楚了。现在来分析"总结一般"的根本原因：
+
+  当前逻辑的缺陷：
+
+  1. 提取 prompt 太宽泛：只说"提取相关内容"，模型容易输出流水账，没有聚焦提炼
+  2. chapter_summary 
+  只用来维护上下文，没有要求记录角色状态变化，导致累积摘要对角色理解帮助有限
+  3. character_extraction 是自由文本：一章输出一大段话，到最后汇总时角色日志杂乱
+  ，模型难以从中提炼高质量档案
+  4. 档案生成 prompt 对角色扮演针对性不强：缺少对"如何扮演这个角色"的明确引导
+  5. 背景大纲截断到 10000 字：228章的摘要喂给档案生成时被严重截断
+
+  改进方案：
+
+  1. 提取阶段结构化：不再用自由文本，而是按维度分类提取（对话、行为、心理、关系
+  、成长变化），模型聚焦而非泛泛而谈
+  2. 维护角色状态快照：每章额外输出一个 character_state（角色当前处境/心态），作
+  为滚动上下文的一部分，让下一章的提取更有连续性
+  3. 档案生成 prompt 面向角色扮演：明确要求输出"如何扮演"的视角，包括说话习惯、
+  应对不同情境的反应模式
+
+● User answered Claude's questions:
+  ⎿  · 「总结一般」具体指哪个方向？ → 两者兼顾
+
+● Update(C:/Users/wangx/.claude/plans/what-are-the-current-soft-ullman.md)
+  ⎿  Added 59 lines, removed 1 line
+       1 -# 计划：小说角色档案提取器 (Novel Character Extractor)         
+       1 +# 计划：提升提取与档案生成质量                                 
+       2  
+       3  ## Context
+       4  
+       5 +用户反映生成的角色档案质量一般，希望同时提升：                 
+       6 +- 角色扮演质量（说话方式、性格反应）                           
+       7 +- 人物深度（经历、动机、成长）                                 
+       8 +                                                               
+       9 +根本原因：                                                     
+      10 +1. 提取阶段用自由文本，模型泛泛而谈                            
+      11 +2. 累积摘要只记录剧情，不跟踪角色状态                          
+      12 +3. 档案生成 prompt 不够面向"角色扮演"视角                      
+      13 +                                                               
+      14 +## 改动方案                                                    
+      15 +                                                               
+      16 +### 1. extractor.py — 提取结构化                               
+      17 +                                                               
+      18 +将 `character_extraction` 从自由文本改为结构化 JSON，按维度分类
+         +：                                                             
+      19 +```json                                                        
+      20 +{                                                              
+      21 +  "chapter_summary": "...",                                    
+      22 +  "character_state": "角色当前处境/心态一句话（用于下章上下文）
+         +",                                                             
+      23 +  "dialogues": ["原文对话1", "原文对话2"],                     
+      24 +  "behaviors": ["行为动作描述"],                               
+      25 +  "psychology": ["心理活动/内心独白"],                         
+      26 +  "appearance": "本章出现的外貌描写（无则空）",                
+      27 +  "relationships": ["与XX的互动：..."],                        
+      28 +  "growth": "本章角色有无变化/成长（无则空）"                  
+      29 +}                                                              
+      30 +```                                                            
+      31 +                                                               
+      32 +累积摘要新增 `character_state` 滚动维护（最近5章的角色状态）， 
+         +让提取更有连续性。                                             
+      33 +                                                               
+      34 +progress.json 结构对应调整：`character_extractions` 存结构化 di
+         +ct 列表。                                                      
+      35 +                                                               
+      36 +### 2. profile_generator.py — 档案生成面向角色扮演             
+      37 +                                                               
+      38 +`build_character_log` 改为按维度汇总（所有章节的 dialogues 合并
+         +、behaviors 合并等），而非直接拼接原始文本。                   
+      39 +                                                               
+      40 +`PROFILE_USER_TEMPLATE` 重写，面向角色扮演视角，明确要求：     
+      41 +- 说话风格：语气词、句式、长短、习惯用语                       
+      42 +- 性格触发点：什么情况下会有什么反应                           
+      43 +- 成长弧线：从开始到结局的变化                                 
+      44 +- 与各角色的相处模式                                           
+      45 +                                                               
+      46 +### 修改文件                                                   
+      47 +                                                               
+      48 +- `extractor.py`：EXTRACT_USER_TEMPLATE + _extract_chapter 解析
+         +逻辑 + progress 结构                                           
+      49 +- `profile_generator.py`：build_character_log + PROFILE_USER_TE
+         +MPLATE                                                         
+      50 +- `utils.py`：build_accumulated_summary 新增 character_state 参
+         +数                                                             
+      51 +                                                               
+      52 +### 兼容性                                                     
+      53 +                                                               
+      54 +已有的 progress.json（旧格式）：`character_extractions` 里是字 
+         +符串，新格式是 dict。                                          
+      55 +加载时检测类型，字符串直接当 dialogues 兜底，不丢失已有进度。  
+      56 +                                                               
+      57 +---                                                            
+      58 +                                                               
+      59 +# 原始计划：小说角色档案提取器 (Novel Character Extractor)     
+      60 +                                                               
+      61 +## Context                                                     
+      62 +                                                               
+      63  用户需要一个命令行工具，能从百万字中文小说中提取目标角色信息，
+          生成可直接导入 SillyTavern 的角色卡 JSON 文件。
+      64  
+      65  核心需求：
+
+● User approved Claude's plan
+  ⎿  Plan saved to: ~\.claude\plans\what-are-the-current-soft-ullman.md · /plan 
+     to edit
+     计划：提升提取与档案生成质量
+
+     Context
+
+     用户反映生成的角色档案质量一般，希望同时提升：
+     - 角色扮演质量（说话方式、性格反应）
+     - 人物深度（经历、动机、成长）
+
+     根本原因：
+     1. 提取阶段用自由文本，模型泛泛而谈
+     2. 累积摘要只记录剧情，不跟踪角色状态
+     3. 档案生成 prompt 不够面向"角色扮演"视角
+
+     改动方案
+
+     1. extractor.py — 提取结构化
+
+     将 character_extraction 从自由文本改为结构化 JSON，按维度分类：
+     {
+       "chapter_summary": "...",
+       "character_state": "角色当前处境/心态一句话（用于下章上下文）",
+       "dialogues": ["原文对话1", "原文对话2"],
+       "behaviors": ["行为动作描述"],
+       "psychology": ["心理活动/内心独白"],
+       "appearance": "本章出现的外貌描写（无则空）",
+       "relationships": ["与XX的互动：..."],
+       "growth": "本章角色有无变化/成长（无则空）"
+     }
+
+     累积摘要新增 character_state
+     滚动维护（最近5章的角色状态），让提取更有连续性。
+
+     progress.json 结构对应调整：character_extractions 存结构化 dict 列表。
+
+     2. profile_generator.py — 档案生成面向角色扮演
+
+     build_character_log 改为按维度汇总（所有章节的 dialogues 合并、behaviors
+     合并等），而非直接拼接原始文本。
+
+     PROFILE_USER_TEMPLATE 重写，面向角色扮演视角，明确要求：
+     - 说话风格：语气词、句式、长短、习惯用语
+     - 性格触发点：什么情况下会有什么反应
+     - 成长弧线：从开始到结局的变化
+     - 与各角色的相处模式
+
+     修改文件
+
+     - extractor.py：EXTRACT_USER_TEMPLATE + _extract_chapter 解析逻辑 +
+     progress 结构
+     - profile_generator.py：build_character_log + PROFILE_USER_TEMPLATE
+     - utils.py：build_accumulated_summary 新增 character_state 参数
+
+     兼容性
+
+     已有的 progress.json（旧格式）：character_extractions 里是字符串，新格式是
+     dict。
+     加载时检测类型，字符串直接当 dialogues 兜底，不丢失已有进度。
+
+     ---
+     原始计划：小说角色档案提取器 (Novel Character Extractor)
+
+     Context
+
+     用户需要一个命令行工具，能从百万字中文小说中提取目标角色信息，生成可直接导
+     入 SillyTavern 的角色卡 JSON 文件。
+
+     核心需求：
+     - 按章节或固定字数切分文本
+     - 滚动上下文提取（每章保留累积摘要）
+     - 中间结果持久化（断点续传）
+     - 最终生成 SillyTavern V2 格式角色卡
+
+     用户选择：Haiku 提取 + Sonnet 生成，支持可配置切换 API（通过 .env 配置）
+
+     项目目录
+
+     C:\Users\wangx\novel-character-extractor\
+     ├── main.py                # CLI 入口（argparse）
+     ├── config.py              # 配置（模型、chunk大小、重试等）
+     ├── text_processor.py      # 文本分章/分块 + 别名替换
+     ├── extractor.py           # 滚动上下文提取（核心逻辑）
+     ├── profile_generator.py   # 生成最终角色档案
+     ├── sillytavern.py         # SillyTavern V2 格式化
+     ├── utils.py               # 日志、重试、工具函数
+     ├── requirements.txt
+     └── .env.example
+
+     技术栈
+
+     - Python 3.10+
+     - anthropic SDK（client.messages.create）
+     - tenacity 重试（rate limit + server error）
+     - python-dotenv 配置管理
+     - rich 进度显示
+     - pathlib 跨平台路径
+
+     核心流程设计
+
+     1. 文本分块（text_processor.py）
+
+     segment_text(text, novel_name)
+       ├── 检测章节标记：正则
+     r'^第[零一二三四五六七八九十百千万\d]+[章回节卷].*'
+       ├── 若检测到章节 → 按章节切分
+       └── 若未检测到 → 按 chunk_size=4000字 切分，保留 200字 重叠
+
+     replace_aliases(text, aliases, canonical_name)
+       └── 在处理前将所有别名替换为统一角色名
+
+     2. 滚动提取（extractor.py）
+
+     状态文件：output/{novel_name}/progress.json
+     {
+       "processed_chapters": [0, 1, 2, ...],
+       "chapter_summaries": ["...", "..."],
+       "character_extractions": ["...", "..."]
+     }
+
+     每章处理：
+     1. 从 chapter_summaries 的最近 N 条（不超过 1500 字）构建
+     accumulated_summary
+     2. 发送 API（Haiku 模型）：
+     前情摘要 + 当前章节 → { chapter_summary, character_extraction }
+     3. 追加写入 progress.json（立即持久化）
+
+     提取 Prompt 要点：
+     - 明确告知角色名及所有别名
+     - 结合前情摘要理解行为动机
+     - 固定 JSON 输出格式
+     - 要求尽量保留原文对话
+
+     3. 生成背景大纲
+
+     将所有 chapter_summary 拼接为 background_outline.txt；
+     若超过 20000 字则用 Haiku 压缩为核心事件摘要。
+
+     4. 生成角色档案（profile_generator.py）
+
+     输入：character_log（所有提取拼接，截断至 80000 字）+ background_outline
+
+     用 Sonnet 生成结构化 JSON：
+     {
+       "name": "...",
+       "basic_info": "...",
+       "appearance": "...",
+       "personality_core": "...",
+       "speech_patterns": ["至少5条"],
+       "catchphrases": ["口头禅/习惯动作"],
+       "key_experiences": ["按时间线，含核心对话"],
+       "relationships": [...],
+       "example_dialogues": ["5条以上例句"],
+       "world_background": "..."
+     }
+
+     限制：档案总字数 ≤ 8000 字，强制模型压缩。
+
+     5. SillyTavern V2 格式化（sillytavern.py）
+
+     映射规则：
+
+     ┌───────────────────────────────────────────────────────┬──────────────────
+     ┐
+     │                       内部字段                        │    ST V2 字段
+     │
+     ├───────────────────────────────────────────────────────┼──────────────────
+     ┤
+     │ name                                                  │ data.name
+     │
+     ├───────────────────────────────────────────────────────┼──────────────────
+     ┤
+     │ appearance + personality_core                         │ data.description
+     │
+     ├───────────────────────────────────────────────────────┼──────────────────
+     ┤
+     │ personality_core 一句话                               │ data.personality
+     │
+     ├───────────────────────────────────────────────────────┼──────────────────
+     ┤
+     │ world_background                                      │ data.scenario
+     │
+     ├───────────────────────────────────────────────────────┼──────────────────
+     ┤
+     │ example_dialogues[0]                                  │ data.first_mes
+     │
+     ├───────────────────────────────────────────────────────┼──────────────────
+     ┤
+     │ example_dialogues 转 <START>\n{{user}}:               │ data.mes_example
+     │
+     │ ...\n{{char}}: ...                                    │
+     │
+     └───────────────────────────────────────────────────────┴──────────────────
+     ┘
+
+     输出文件：output/{novel_name}/{character_name}_card.json
+
+     关键实现细节
+
+     API 调用（utils.py）
+
+     使用 tenacity 重试：
+     - 重试条件：RateLimitError / APIStatusError(5xx)
+     - 重试次数：3次，指数退避
+     - 单章超 token 限制时：截断到 max_chapter_chars=6000 字并记录警告
+
+     配置（.env.example）
+
+     ANTHROPIC_API_KEY=sk-ant-...
+     EXTRACT_MODEL=claude-haiku-4-5
+     PROFILE_MODEL=claude-sonnet-4-6
+     CHUNK_SIZE=4000
+     CHUNK_OVERLAP=200
+
+     config.py 用 dataclass 管理，支持从环境变量覆盖。
+
+     CLI 接口（main.py）
+
+     python main.py \
+       --novel path/to/novel.txt \
+       --character "林黛玉" \
+       --aliases "黛玉,颦儿,潇湘妃子" \
+       --output output/ \
+       --test           # 只处理前5章验证质量
+       --resume         # 从 progress.json 断点续传
+
+     文件创建顺序
+
+     1. requirements.txt + .env.example（无依赖）
+     2. config.py（依赖 dotenv）
+     3. utils.py（依赖 anthropic + tenacity）
+     4. text_processor.py（纯文本逻辑）
+     5. sillytavern.py（纯格式化）
+     6. extractor.py（依赖 config + utils）
+     7. profile_generator.py（依赖 config + utils）
+     8. main.py（组合所有模块）
+
+     验证方案
+
+     1. 准备一段测试小说文本（≥5章）
+     2. 运行 python main.py --novel test.txt --character 主角 --test
+     3. 检查 output/ 目录：
+       - progress.json 是否包含5章的 summary 和 extraction
+       - background_outline.txt 内容是否合理
+       - {character}_card.json 是否符合 SillyTavern V2 spec
+     4. 将 JSON 文件导入 SillyTavern 验证角色卡可正常使用
+
+● 开始修改，先改 extractor.py：
+
+● Write(extractor.py)
+  ⎿  Added 116 lines, removed 38 lines
+       7  from config import Config
+       8  from text_processor import Chapter
+       9  from utils import (
+      10 -    build_accumulated_summary,                                 
+      10      call_api,
+      11      load_json,
+      12      parse_json_response,
+     ...
+       16  
+       17  logger = logging.getLogger(__name__)
+       18  
+       20 -EXTRACT_SYSTEM = """你是一位专业的文学分析助手。你的任务是从小
+          -说章节中提取关于目标角色的信息，并更新故事摘要。              
+       21 -请严格按照要求的JSON格式输出，不要添加任何额外说明。"""       
+       19 +EXTRACT_SYSTEM = """你是一位专业的文学分析助手，擅长从小说中精
+          +准提取角色信息。                                              
+       20 +请严格按照要求的JSON格式输出，不要添加任何额外说明。          
+       21 +输出的所有字符串值中不得出现英文双引号（"），对话引用请用「」 
+          +书名号。"""                                                   
+       22  
+       23 -EXTRACT_USER_TEMPLATE = """小说信息：                         
+       24 -- 目标角色：{character_name}                                  
+       23 +EXTRACT_USER_TEMPLATE = """目标角色：{character_name}         
+       24  
+       26 -前情摘要（前文已发生的事件）：                                
+       25 +【前情摘要】（已发生的剧情）                                  
+       26  {accumulated_summary}
+       27  
+       29 -当前章节（{chapter_title}）：                                 
+       28 +【角色近况】（角色当前处境与心态）                            
+       29 +{character_state}                                             
+       30 +                                                              
+       31 +【当前章节：{chapter_title}】                                 
+       32  {chapter_content}
+       33  
+       32 -请完成以下两项任务，以JSON格式输出：                          
+       34 +请完成以下提取任务，输出JSON。若某项本章无内容则返回空列表或空
+          +字符串。                                                      
+       35  
+       34 -【重要】输出规则：                                            
+       35 -1. 所有文字内容中不得出现英文双引号（"）。若需引用对话，请使用
+          -中文书名号或直接描述，例如：他说道「你好」，而非 "你好"。     
+       36 -2. 严格输出JSON，不要有任何额外说明。                         
+       37 -                                                              
+       36  ```json
+       37  {{
+       40 -  "chapter_summary": "本章约200字摘要，重点记录重大事件、关键 
+          -信息和故事发展",                                              
+       41 -  "character_extraction": "本章中与{character_name}相关的所有 
+          -内容：对话用「」标注原文、行为动作、心理活动、外貌描写、与其他
+          -角色的互动。若本章无目标角色相关内容，返回空字符串。"         
+       38 +  "chapter_summary": "本章剧情摘要（约150字，聚焦推动故事发展 
+          +的关键事件）",                                                
+       39 +  "character_state": "本章结束时{character_name}的处境与心态（
+          +一句话，供下章参考）",                                        
+       40 +  "dialogues": [                                              
+       41 +    "（场景描述）{character_name}：「对话原文」"              
+       42 +  ],                                                          
+       43 +  "behaviors": [                                              
+       44 +    "具体行为动作描述（保留细节，如：他缓缓放下茶杯，转身离开 
+          +）"                                                           
+       45 +  ],                                                          
+       46 +  "psychology": [                                             
+       47 +    "内心想法或情绪描写原文"                                  
+       48 +  ],                                                          
+       49 +  "appearance": "本章出现的外貌/服饰描写（无则空字符串）",    
+       50 +  "relationships": [                                          
+       51 +    "与【人物名】：本章互动要点及关系变化"                    
+       52 +  ],                                                          
+       53 +  "growth": "本章角色的成长或转变（无明显变化则空字符串）"    
+       54  }}
+       55  ```"""
+       56  
+       57  
+       58 +def _normalize_extraction(raw) -> dict:                       
+       59 +    """Normalize extraction — handles both old string format a
+          +nd new dict format."""                                        
+       60 +    if isinstance(raw, dict):                                 
+       61 +        return raw                                            
+       62 +    # Legacy: plain string from old format → treat as dialogue
+          +s                                                             
+       63 +    if isinstance(raw, str) and raw.strip():                  
+       64 +        return {                                              
+       65 +            "dialogues": [raw.strip()],                       
+       66 +            "behaviors": [],                                  
+       67 +            "psychology": [],                                 
+       68 +            "appearance": "",                                 
+       69 +            "relationships": [],                              
+       70 +            "growth": "",                                     
+       71 +        }                                                     
+       72 +    return {                                                  
+       73 +        "dialogues": [],                                      
+       74 +        "behaviors": [],                                      
+       75 +        "psychology": [],                                     
+       76 +        "appearance": "",                                     
+       77 +        "relationships": [],                                  
+       78 +        "growth": "",                                         
+       79 +    }                                                         
+       80 +                                                              
+       81 +                                                              
+       82 +def _build_context(chapter_summaries: list[str], character_sta
+          +tes: list[str], max_chars: int) -> tuple[str, str]:           
+       83 +    """Build accumulated_summary and character_state for the n
+          +ext chapter."""                                               
+       84 +    # Accumulated summary: most recent summaries fitting withi
+          +n max_chars                                                   
+       85 +    summary_parts = []                                        
+       86 +    total = 0                                                 
+       87 +    for s in reversed(chapter_summaries):                     
+       88 +        s = s.strip()                                         
+       89 +        if not s:                                             
+       90 +            continue                                          
+       91 +        if total + len(s) + 1 > max_chars:                    
+       92 +            break                                             
+       93 +        summary_parts.insert(0, s)                            
+       94 +        total += len(s) + 1                                   
+       95 +    accumulated = "\n".join(summary_parts) if summary_parts el
+          +se "（无前情摘要，这是第一章）"                               
+       96 +                                                              
+       97 +    # Character state: last non-empty state                   
+       98 +    state = "（尚未建立角色状态）"                            
+       99 +    for s in reversed(character_states):                      
+      100 +        if s.strip():                                         
+      101 +            state = s.strip()                                 
+      102 +            break                                             
+      103 +                                                              
+      104 +    return accumulated, state                                 
+      105 +                                                              
+      106 +                                                              
+      107  class RollingExtractor:
+      108      def __init__(self, config: Config, character_name: str, cl
+           ient: openai.OpenAI):
+      109          self.config = config
+     ...
+      112  
+      113      def _load_progress(self, progress_path: Path) -> dict:
+      114          if progress_path.exists():
+       54 -            return load_json(progress_path)                   
+      115 +            data = load_json(progress_path)                   
+      116 +            # Migrate old format: ensure character_states exis
+          +ts                                                            
+      117 +            if "character_states" not in data:                
+      118 +                data["character_states"] = [""] * len(data.get
+          +("chapter_summaries", []))                                    
+      119 +            # Migrate old format: normalize extractions       
+      120 +            data["character_extractions"] = [                 
+      121 +                _normalize_extraction(e) for e in data.get("ch
+          +aracter_extractions", [])                                     
+      122 +            ]                                                 
+      123 +            return data                                       
+      124          return {
+      125              "processed_chapters": [],
+      126              "chapter_summaries": [],
+      127 +            "character_states": [],                           
+      128              "character_extractions": [],
+      129          }
+      130  
+     ...
+      132          save_json(progress_path, progress)
+      133  
+      134      def _extract_chapter(
+       65 -        self, chapter: Chapter, accumulated_summary: str      
+       66 -    ) -> tuple[str, str]:                                     
+       67 -        """Extract chapter summary and character info. Returns
+          - (summary, extraction)."""                                    
+      135 +        self, chapter: Chapter, accumulated_summary: str, char
+          +acter_state: str                                              
+      136 +    ) -> tuple[str, str, dict]:                               
+      137 +        """Extract from one chapter. Returns (summary, charact
+          +er_state, extraction_dict)."""                                
+      138          content = truncate_text(chapter.content, self.config.m
+           ax_chapter_chars)
+      139          if len(chapter.content) > self.config.max_chapter_char
+           s:
+      140              logger.warning(
+       71 -                "章节 '%s' 内容已截断至 %d 字（原始 %d 字）", 
+       72 -                chapter.title,                                
+       73 -                self.config.max_chapter_chars,                
+       74 -                len(chapter.content),                         
+      141 +                "章节 '%s' 已截断至 %d 字（原 %d 字）",       
+      142 +                chapter.title, self.config.max_chapter_chars, 
+          +len(chapter.content),                                         
+      143              )
+      144  
+       77 -        summary_section = accumulated_summary if accumulated_s
+          -ummary else "（无前情摘要，这是第一章）"                      
+      145          prompt = EXTRACT_USER_TEMPLATE.format(
+      146              character_name=self.character_name,
+       80 -            accumulated_summary=summary_section,              
+      147 +            accumulated_summary=accumulated_summary,          
+      148 +            character_state=character_state,                  
+      149              chapter_title=chapter.title,
+      150              chapter_content=content,
+      151          )
+     ...
+      161  
+      162          try:
+      163              data = parse_json_response(response_text)
+       96 -            chapter_summary = data.get("chapter_summary", "").
+          -strip()                                                       
+       97 -            character_extraction = data.get("character_extract
+          -ion", "").strip()                                             
+      164 +            chapter_summary = str(data.get("chapter_summary", 
+          +"")).strip()                                                  
+      165 +            new_state = str(data.get("character_state", "")).s
+          +trip()                                                        
+      166 +            extraction = {                                    
+      167 +                "dialogues": data.get("dialogues", []),       
+      168 +                "behaviors": data.get("behaviors", []),       
+      169 +                "psychology": data.get("psychology", []),     
+      170 +                "appearance": str(data.get("appearance", "")).
+          +strip(),                                                      
+      171 +                "relationships": data.get("relationships", [])
+          +,                                                             
+      172 +                "growth": str(data.get("growth", "")).strip(),
+      173 +            }                                                 
+      174          except (json.JSONDecodeError, KeyError) as e:
+       99 -            logger.warning("章节 '%s' JSON解析失败: %s，使用原
+          -始响应", chapter.title, e)                                    
+      100 -            chapter_summary = response_text[:500]             
+      101 -            character_extraction = ""                         
+      175 +            logger.warning("章节 '%s' JSON解析失败: %s", chapt
+          +er.title, e)                                                  
+      176 +            chapter_summary = response_text[:300]             
+      177 +            new_state = ""                                    
+      178 +            extraction = _normalize_extraction(response_text) 
+      179  
+      103 -        return chapter_summary, character_extraction          
+      180 +        return chapter_summary, new_state, extraction         
+      181  
+      182      def process(
+      183          self,
+     ...
+      193          progress = self._load_progress(progress_path) if resum
+           e else {
+      194              "processed_chapters": [],
+      195              "chapter_summaries": [],
+      196 +            "character_states": [],                           
+      197              "character_extractions": [],
+      198          }
+      199  
+      200          already_done = set(progress["processed_chapters"])
+      201          chapters_to_process = chapters[:5] if test_mode else c
+           hapters
+      124 -                                                              
+      202          pending = [ch for ch in chapters_to_process if ch.inde
+           x not in already_done]
+      203 +                                                              
+      204          if not pending:
+      205              logger.info("所有章节已处理完毕（从断点恢复）")
+      206              return progress
+     ...
+      220              for chapter in pending:
+      221                  bar.update(task_id, description=f"处理: {chapt
+           er.title[:20]}")
+      222  
+      145 -                accumulated = build_accumulated_summary(      
+      223 +                accumulated, state = _build_context(          
+      224                      progress["chapter_summaries"],
+      225 +                    progress["character_states"],             
+      226                      self.config.accumulated_summary_max,
+      227                  )
+      228  
+      150 -                chapter_summary, character_extraction = self._
+          -extract_chapter(                                              
+      151 -                    chapter, accumulated                      
+      229 +                chapter_summary, new_state, extraction = self.
+          +_extract_chapter(                                             
+      230 +                    chapter, accumulated, state               
+      231                  )
+      232  
+      233                  progress["processed_chapters"].append(chapter.
+           index)
+      234                  progress["chapter_summaries"].append(chapter_s
+           ummary)
+      156 -                progress["character_extractions"].append(chara
+          -cter_extraction)                                              
+      235 +                progress["character_states"].append(new_state)
+      236 +                progress["character_extractions"].append(extra
+          +ction)                                                        
+      237  
+      158 -                # Persist immediately after each chapter      
+      238                  self._save_progress(progress_path, progress)
+      160 -                logger.debug("章节 '%s' 处理完成，已保存进度",
+          - chapter.title)                                               
+      161 -                                                              
+      239 +                logger.debug("章节 '%s' 处理完成", chapter.tit
+          +le)                                                           
+      240                  bar.advance(task_id)
+      241  
+      242          return progress
+
+● 现在改 profile_generator.py，按维度汇总 + 面向角色扮演的档案 prompt：
+
+● Write(profile_generator.py)
+  ⎿  Added 132 lines, removed 53 lines
+      1  import json
+      2  import logging
+      3 -from pathlib import Path                                        
+      3  
+      4  import openai
+      5  
+     ...
+        8  
+        9  logger = logging.getLogger(__name__)
+       10  
+       12 -COMPRESS_SYSTEM = """你是一位文学分析助手。请将以下故事摘要压 
+          -缩为核心事件概述，保留重大转折、世界观信息和关键人物关系。""" 
+       11 +COMPRESS_SYSTEM = """你是一位文学分析助手。请将故事摘要压缩为 
+          +核心事件概述，保留重大转折、世界观和关键人物关系。"""         
+       12  
+       14 -PROFILE_SYSTEM = """你是一位专业的角色分析师，擅长从文学作品中
+          -提炼角色档案。                                                
+       15 -请根据提供的角色信息和故事背景，生成一份详细的角色档案用于角色
+          -扮演。                                                        
+       16 -请严格按照要求的JSON格式输出。"""                             
+       13 +PROFILE_SYSTEM = """你是一位专业的角色扮演档案撰写师，擅长将文
+          +学作品中的角色转化为可供真实扮演的角色档案。                  
+       14 +你的目标是让扮演者读完档案后，能够准确模拟该角色的说话方式、思
+          +维模式和行为反应。                                            
+       15 +请严格按照要求的JSON格式输出，字符串值中不得出现英文双引号，引
+          +用对话请用「」。"""                                           
+       16  
+       18 -PROFILE_USER_TEMPLATE = """请根据以下信息，为角色"{character_n
+          -ame}"生成一份完整的角色扮演档案。                             
+       17 +PROFILE_USER_TEMPLATE = """请为角色「{character_name}」生成一 
+          +份高质量的角色扮演档案。                                      
+       18  
+       20 -【故事背景大纲】                                              
+       19 +━━━ 故事背景 ━━━                                              
+       20  {background_outline}
+       21  
+       23 -【角色相关内容（按章节顺序）】                                
+       24 -{character_log}                                               
+       22 +━━━ 角色原始素材（按维度整理） ━━━                            
+       23  
+       26 -请生成以下JSON格式的角色档案（总字数限制在{max_chars}字以内） 
+          -：                                                            
+       24 +【对话记录（原文）】                                          
+       25 +{dialogues_text}                                              
+       26  
+       27 +【行为动作】                                                  
+       28 +{behaviors_text}                                              
+       29 +                                                              
+       30 +【心理活动与内心独白】                                        
+       31 +{psychology_text}                                             
+       32 +                                                              
+       33 +【外貌描写】                                                  
+       34 +{appearance_text}                                             
+       35 +                                                              
+       36 +【人际互动】                                                  
+       37 +{relationships_text}                                          
+       38 +                                                              
+       39 +【成长与转变】                                                
+       40 +{growth_text}                                                 
+       41 +                                                              
+       42 +━━━ 输出要求 ━━━                                              
+       43 +请生成以下JSON档案，总字数控制在 {max_chars} 字以内。         
+       44 +优先级：说话方式 > 性格反应 > 关键经历 > 外貌 > 背景。        
+       45 +                                                              
+       46  ```json
+       47  {{
+       48    "name": "角色姓名",
+       31 -  "basic_info": "基本信息（身份、年龄、所处时代/世界）",      
+       32 -  "appearance": "外貌描述（包括特征性的神态、服饰风格）",     
+       33 -  "personality_core": "性格核心（行为模式、价值观、内在矛盾）"
+          -,                                                             
+       34 -  "catchphrases": ["口头禅1", "习惯动作1", "习惯表达1"],      
+       35 -  "speech_patterns": ["语言风格例句1（原文对话）", "语言风格例
+          -句2", "语言风格例句3", "语言风格例句4", "语言风格例句5"],     
+       36 -  "key_experiences": ["关键经历1（含时间线位置和核心细节）", "
+          -关键经历2", "关键经历3"],                                     
+       37 -  "relationships": ["与人物A的关系描述", "与人物B的关系描述"],
+       38 -  "example_dialogues": ["角色在典型场景下说的话1", "角色的典型
+          -反应2", "角色的独白或内心想法3"],                             
+       39 -  "world_background": "世界观/故事背景简述（供角色扮演参考）" 
+       49 +  "basic_info": "身份背景（1-2句：是谁、所处世界/时代、核心处 
+          +境）",                                                        
+       50 +  "appearance": "外貌描述（抓住最具辨识度的特征，100字以内）",
+       51 +  "personality": {{                                           
+       52 +    "core_traits": "性格核心（3-5个关键词+简要解释，体现内在矛
+          +盾）",                                                        
+       53 +    "triggers": [                                             
+       54 +      "触发点描述：遇到【情境】时，会【具体反应】"            
+       55 +    ],                                                        
+       56 +    "taboos": [                                               
+       57 +      "禁忌/逆鳞：绝不接受的事情或话题"                       
+       58 +    ]                                                         
+       59 +  }},                                                         
+       60 +  "speech_style": {{                                          
+       61 +    "tone": "整体语气特征（简洁/繁复/冷淡/热情等）",          
+       62 +    "patterns": [                                             
+       63 +      "说话习惯1（如：喜欢反问、常用某类词汇、说话节奏等）"   
+       64 +    ],                                                        
+       65 +    "sample_lines": [                                         
+       66 +      "原文对话例句1（保留原文，附场景说明）",                
+       67 +      "原文对话例句2",                                        
+       68 +      "原文对话例句3",                                        
+       69 +      "原文对话例句4",                                        
+       70 +      "原文对话例句5"                                         
+       71 +    ]                                                         
+       72 +  }},                                                         
+       73 +  "key_experiences": [                                        
+       74 +    "【时间点/阶段】经历描述（含当时心态与影响，保留关键细节）
+          +"                                                             
+       75 +  ],                                                          
+       76 +  "relationships": [                                          
+       77 +    "【人物名】关系性质：相处模式与情感态度"                  
+       78 +  ],                                                          
+       79 +  "arc": "成长弧线（从故事开始到结尾的变化轨迹，一段话）",    
+       80 +  "roleplay_notes": "扮演提示（最重要的2-3点注意事项，帮助扮演
+          +者快速进入状态）",                                            
+       81 +  "world_background": "世界观背景（供对话参考，200字以内）"   
+       82  }}
+       41 -```                                                           
+       83 +```"""                                                        
+       84  
+       43 -要求：                                                        
+       44 -1. 尽量保留原文中的对话和细节                                 
+       45 -2. 性格描述要具体，体现角色的独特性                           
+       46 -3. 语言风格例句至少5条，尽量引用原文                          
+       47 -4. 总字数控制在{max_chars}字以内，优先保留最影响角色行为的信息
+          -"""                                                           
+       85  
+       86 +def _merge_extractions(extractions: list) -> dict:            
+       87 +    """Merge structured extraction dicts across all chapters i
+          +nto dimension lists."""                                       
+       88 +    merged = {                                                
+       89 +        "dialogues": [],                                      
+       90 +        "behaviors": [],                                      
+       91 +        "psychology": [],                                     
+       92 +        "appearance": [],                                     
+       93 +        "relationships": [],                                  
+       94 +        "growth": [],                                         
+       95 +    }                                                         
+       96 +    for ext in extractions:                                   
+       97 +        if not isinstance(ext, dict):                         
+       98 +            continue                                          
+       99 +        for key in ("dialogues", "behaviors", "psychology", "r
+          +elationships"):                                               
+      100 +            items = ext.get(key, [])                          
+      101 +            if isinstance(items, list):                       
+      102 +                merged[key].extend(i for i in items if str(i).
+          +strip())                                                      
+      103 +        for key in ("appearance", "growth"):                  
+      104 +            val = str(ext.get(key, "")).strip()               
+      105 +            if val:                                           
+      106 +                merged[key].append(val)                       
+      107 +    return merged                                             
+      108  
+      109 +                                                              
+      110 +def _format_list(items: list, max_items: int = 60) -> str:    
+      111 +    """Format a list for insertion into the prompt."""        
+      112 +    items = [str(i).strip() for i in items if str(i).strip()] 
+      113 +    if not items:                                             
+      114 +        return "（无）"                                       
+      115 +    sample = items[:max_items]                                
+      116 +    text = "\n".join(f"- {item}" for item in sample)          
+      117 +    if len(items) > max_items:                                
+      118 +        text += f"\n（共 {len(items)} 条，已截取前 {max_items}
+          + 条）"                                                        
+      119 +    return text                                               
+      120 +                                                              
+      121 +                                                              
+      122  class ProfileGenerator:
+      123      def __init__(self, config: Config, client: openai.OpenAI):
+      124          self.config = config
+      125          self.client = client
+      126  
+      127      def compress_outline(self, outline: str) -> str:
+       56 -        """Compress a long background outline using the extrac
+          -t model."""                                                   
+      128          if len(outline) <= 20000:
+      129              return outline
+      130          logger.info("背景大纲过长（%d字），正在压缩...", len(o
+           utline))
+       60 -        response = call_api(                                  
+      131 +        return call_api(                                      
+      132              self.client,
+      133              model=self.config.extract_model,
+      134              messages=[{"role": "user", "content": f"请将以下故
+           事摘要压缩为5000字以内的核心事件概述：\n\n{outline[:60000]}"}]
+           ,
+     ...
+      136              max_tokens=3000,
+      137              max_retries=self.config.max_retries,
+      138          )
+       68 -        return response                                       
+      139  
+       70 -    def build_character_log(self, extractions: list[str]) -> s
+          -tr:                                                           
+       71 -        """Concatenate chapter extractions into a single chara
+          -cter log."""                                                  
+       72 -        parts = []                                            
+       73 -        for i, extraction in enumerate(extractions):          
+       74 -            if extraction.strip():                            
+       75 -                parts.append(f"【第{i + 1}部分】\n{extraction.
+          -strip()}")                                                    
+       76 -        log = "\n\n".join(parts)                              
+       77 -        return truncate_text(log, self.config.character_log_ma
+          -x)                                                            
+       78 -                                                              
+      140      def generate(
+      141          self,
+       81 -        character_extractions: list[str],                     
+      142 +        character_extractions: list,                          
+      143          chapter_summaries: list[str],
+      144          character_name: str,
+      145      ) -> dict:
+       85 -        """Generate the final character profile JSON."""      
+       86 -        background_outline = "\n\n".join(                     
+      146 +        # Build background outline                            
+      147 +        background_outline = "\n".join(                       
+      148              f"[第{i + 1}章] {s.strip()}"
+      149              for i, s in enumerate(chapter_summaries)
+      150              if s.strip()
+      151          )
+      152          background_outline = self.compress_outline(background_
+           outline)
+      153  
+       93 -        character_log = self.build_character_log(character_ext
+          -ractions)                                                     
+      154 +        # Merge extractions by dimension                      
+      155 +        merged = _merge_extractions(character_extractions)    
+      156  
+       95 -        if not character_log.strip():                         
+       96 -            logger.warning("角色信息为空，可能未找到相关内容")
+       97 -            character_log = f"（未提取到{character_name}的相关
+          -内容）"                                                       
+      157 +        # Build prompt with per-dimension sections            
+      158 +        dialogues_text = _format_list(merged["dialogues"], max
+          +_items=80)                                                    
+      159 +        behaviors_text = _format_list(merged["behaviors"], max
+          +_items=50)                                                    
+      160 +        psychology_text = _format_list(merged["psychology"], m
+          +ax_items=50)                                                  
+      161 +        appearance_text = _format_list(merged["appearance"], m
+          +ax_items=20)                                                  
+      162 +        relationships_text = _format_list(merged["relationship
+          +s"], max_items=40)                                            
+      163 +        growth_text = _format_list(merged["growth"], max_items
+          +=30)                                                          
+      164  
+      165 +        # Log dimension counts for debugging                  
+      166 +        logger.info(                                          
+      167 +            "素材统计 | 对话:%d 行为:%d 心理:%d 外貌:%d 关系:%
+          +d 成长:%d",                                                   
+      168 +            len(merged["dialogues"]), len(merged["behaviors"])
+          +,                                                             
+      169 +            len(merged["psychology"]), len(merged["appearance"
+          +]),                                                           
+      170 +            len(merged["relationships"]), len(merged["growth"]
+          +),                                                            
+      171 +        )                                                     
+      172 +                                                              
+      173          prompt = PROFILE_USER_TEMPLATE.format(
+      174              character_name=character_name,
+      101 -            background_outline=background_outline[:10000],    
+      102 -            character_log=character_log,                      
+      175 +            background_outline=background_outline[:8000],     
+      176 +            dialogues_text=truncate_text(dialogues_text, 15000
+          +),                                                            
+      177 +            behaviors_text=truncate_text(behaviors_text, 8000)
+          +,                                                             
+      178 +            psychology_text=truncate_text(psychology_text, 800
+          +0),                                                           
+      179 +            appearance_text=truncate_text(appearance_text, 200
+          +0),                                                           
+      180 +            relationships_text=truncate_text(relationships_tex
+          +t, 5000),                                                     
+      181 +            growth_text=truncate_text(growth_text, 3000),     
+      182              max_chars=self.config.profile_max_chars,
+      183          )
+      184  
+      106 -        logger.info("正在生成角色档案（使用模型: %s）...", sel
+          -f.config.profile_model)                                       
+      185 +        logger.info("正在生成角色档案（模型: %s）...", self.co
+          +nfig.profile_model)                                           
+      186          response_text = call_api(
+      187              self.client,
+      188              model=self.config.profile_model,
+     ...
+      195          try:
+      196              profile = parse_json_response(response_text)
+      197          except (json.JSONDecodeError, KeyError) as e:
+      119 -            logger.error("档案JSON解析失败: %s，返回原始文本",
+          - e)                                                           
+      198 +            logger.error("档案JSON解析失败: %s", e)           
+      199              profile = {
+      200                  "name": character_name,
+      201                  "basic_info": "",
+      202                  "appearance": "",
+      124 -                "personality_core": response_text,            
+      125 -                "catchphrases": [],                           
+      126 -                "speech_patterns": [],                        
+      203 +                "personality": {"core_traits": response_text[:
+          +500], "triggers": [], "taboos": []},                          
+      204 +                "speech_style": {"tone": "", "patterns": [], "
+          +sample_lines": []},                                           
+      205                  "key_experiences": [],
+      206                  "relationships": [],
+      129 -                "example_dialogues": [],                      
+      130 -                "world_background": background_outline[:2000],
+      207 +                "arc": "",                                    
+      208 +                "roleplay_notes": "",                         
+      209 +                "world_background": background_outline[:1000],
+      210              }
+      211  
+      212          profile["name"] = profile.get("name") or character_nam
+           e
+
+● 档案结构变了，sillytavern.py 的映射也要跟着改：
+
+● Write(sillytavern.py)
+  ⎿  Added 78 lines, removed 58 lines
+        1  import json
+        2  from typing import Any
+        3  
+        4 -                                                              
+        4  SILLYTAVERN_SPEC = "chara_card_v2"
+        5  SILLYTAVERN_SPEC_VERSION = "2.0"
+        6  
+        7  
+        9 -def _build_mes_example(dialogues: list[str], character_name: s
+          -tr) -> str:                                                   
+       10 -    """Convert dialogue examples to SillyTavern mes_example fo
+          -rmat."""                                                      
+       11 -    if not dialogues:                                         
+        8 +def _get(profile: dict, *keys, default=""):                   
+        9 +    """Safe nested get."""                                    
+       10 +    val = profile                                             
+       11 +    for k in keys:                                            
+       12 +        if not isinstance(val, dict):                         
+       13 +            return default                                    
+       14 +        val = val.get(k, default)                             
+       15 +    return val if val is not None else default                
+       16 +                                                              
+       17 +                                                              
+       18 +def _list_to_str(items, sep="\n") -> str:                     
+       19 +    if isinstance(items, list):                               
+       20 +        return sep.join(f"- {i}" for i in items if str(i).stri
+          +p())                                                          
+       21 +    return str(items) if items else ""                        
+       22 +                                                              
+       23 +                                                              
+       24 +def _build_description(profile: dict) -> str:                 
+       25 +    parts = []                                                
+       26 +                                                              
+       27 +    if profile.get("basic_info"):                             
+       28 +        parts.append(f"【基本信息】\n{profile['basic_info']}")
+       29 +                                                              
+       30 +    if profile.get("appearance"):                             
+       31 +        parts.append(f"【外貌】\n{profile['appearance']}")    
+       32 +                                                              
+       33 +    personality = profile.get("personality", {})              
+       34 +    if isinstance(personality, dict):                         
+       35 +        if personality.get("core_traits"):                    
+       36 +            parts.append(f"【性格核心】\n{personality['core_tr
+          +aits']}")                                                     
+       37 +        if personality.get("triggers"):                       
+       38 +            parts.append(f"【性格触发点】\n{_list_to_str(perso
+          +nality['triggers'])}")                                        
+       39 +        if personality.get("taboos"):                         
+       40 +            parts.append(f"【禁忌/逆鳞】\n{_list_to_str(person
+          +ality['taboos'])}")                                           
+       41 +    elif isinstance(personality, str) and personality:        
+       42 +        parts.append(f"【性格】\n{personality}")              
+       43 +                                                              
+       44 +    speech = profile.get("speech_style", {})                  
+       45 +    if isinstance(speech, dict):                              
+       46 +        if speech.get("tone"):                                
+       47 +            parts.append(f"【语气风格】\n{speech['tone']}")   
+       48 +        if speech.get("patterns"):                            
+       49 +            parts.append(f"【说话习惯】\n{_list_to_str(speech[
+          +'patterns'])}")                                               
+       50 +                                                              
+       51 +    if profile.get("key_experiences"):                        
+       52 +        parts.append(f"【关键经历】\n{_list_to_str(profile['ke
+          +y_experiences'])}")                                           
+       53 +                                                              
+       54 +    if profile.get("relationships"):                          
+       55 +        parts.append(f"【人际关系】\n{_list_to_str(profile['re
+          +lationships'])}")                                             
+       56 +                                                              
+       57 +    if profile.get("arc"):                                    
+       58 +        parts.append(f"【成长弧线】\n{profile['arc']}")       
+       59 +                                                              
+       60 +    if profile.get("roleplay_notes"):                         
+       61 +        parts.append(f"【扮演提示】\n{profile['roleplay_notes'
+          +]}")                                                          
+       62 +                                                              
+       63 +    return "\n\n".join(parts)                                 
+       64 +                                                              
+       65 +                                                              
+       66 +def _build_mes_example(sample_lines: list, character_name: str
+          +) -> str:                                                     
+       67 +    if not sample_lines:                                      
+       68          return ""
+       69      parts = []
+       14 -    for line in dialogues:                                    
+       15 -        line = line.strip()                                   
+       70 +    for line in sample_lines:                                 
+       71 +        line = str(line).strip()                              
+       72          if not line:
+       73              continue
+       18 -        # If the line looks like a dialogue, wrap it as charac
+          -ter speech                                                    
+       19 -        if line.startswith(character_name) or line.startswith(
+          -'"') or line.startswith('"'):                                 
+       20 -            parts.append(f"<START>\n{{{{user}}}}: 你好。\n{{{{
+          -char}}}}: {line}")                                            
+       21 -        else:                                                 
+       22 -            parts.append(f"<START>\n{{{{user}}}}: 请介绍一下自
+          -己。\n{{{{char}}}}: {line}")                                  
+       74 +        parts.append(f"<START>\n{{{{user}}}}: 你好。\n{{{{char
+          +}}}}: {line}")                                                
+       75      return "\n".join(parts)
+       76  
+       77  
+       78  def build_card(profile: dict[str, Any], character_name: str) -
+           > dict[str, Any]:
+       27 -    """Convert internal profile dict to SillyTavern V2 charact
+          -er card format."""                                            
+       79 +    """Convert internal profile to SillyTavern V2 character ca
+          +rd."""                                                        
+       80      name = profile.get("name") or character_name
+       81  
+       30 -    # Build description: appearance + personality             
+       31 -    description_parts = []                                    
+       32 -    if profile.get("basic_info"):                             
+       33 -        description_parts.append(f"【基本信息】\n{profile['bas
+          -ic_info']}")                                                  
+       34 -    if profile.get("appearance"):                             
+       35 -        description_parts.append(f"【外貌】\n{profile['appeara
+          -nce']}")                                                      
+       36 -    if profile.get("personality_core"):                       
+       37 -        description_parts.append(f"【性格】\n{profile['persona
+          -lity_core']}")                                                
+       38 -    if profile.get("catchphrases"):                           
+       39 -        phrases = profile["catchphrases"]                     
+       40 -        if isinstance(phrases, list):                         
+       41 -            phrases = "；".join(phrases)                      
+       42 -        description_parts.append(f"【口头禅与习惯】\n{phrases}
+          -")                                                            
+       43 -    if profile.get("key_experiences"):                        
+       44 -        exps = profile["key_experiences"]                     
+       45 -        if isinstance(exps, list):                            
+       46 -            exps = "\n".join(f"- {e}" for e in exps)          
+       47 -        description_parts.append(f"【关键经历】\n{exps}")     
+       48 -    if profile.get("relationships"):                          
+       49 -        rels = profile["relationships"]                       
+       50 -        if isinstance(rels, list):                            
+       51 -            rels = "\n".join(f"- {r}" for r in rels)          
+       52 -        description_parts.append(f"【人际关系】\n{rels}")     
+       53 -    if profile.get("speech_patterns"):                        
+       54 -        sp = profile["speech_patterns"]                       
+       55 -        if isinstance(sp, list):                              
+       56 -            sp = "\n".join(f"- {s}" for s in sp)              
+       57 -        description_parts.append(f"【语言风格】\n{sp}")       
+       82 +    description = _build_description(profile)                 
+       83  
+       59 -    description = "\n\n".join(description_parts)              
+       60 -                                                              
+       61 -    # Personality: one-line summary                           
+       84 +    # personality: one-line from core_traits                  
+       85      personality = ""
+       63 -    if profile.get("personality_core"):                       
+       64 -        core = profile["personality_core"]                    
+       65 -        # Use first sentence as personality summary           
+       66 -        for sep in ("。", "；", "\n"):                        
+       67 -            idx = core.find(sep)                              
+       68 -            if 0 < idx < 200:                                 
+       69 -                personality = core[:idx + 1]                  
+       70 -                break                                         
+       71 -        if not personality:                                   
+       72 -            personality = core[:150]                          
+       86 +    p = profile.get("personality", {})                        
+       87 +    if isinstance(p, dict):                                   
+       88 +        personality = str(p.get("core_traits", ""))[:150]     
+       89 +    elif isinstance(p, str):                                  
+       90 +        personality = p[:150]                                 
+       91  
+       92      scenario = profile.get("world_background", "")
+       93  
+       76 -    dialogues = profile.get("example_dialogues", [])          
+       77 -    first_mes = dialogues[0].strip() if dialogues else f"你好 
+          -，我是{name}。"                                               
+       78 -    mes_example = _build_mes_example(dialogues[1:], name) if l
+          -en(dialogues) > 1 else ""                                     
+       94 +    # first_mes: first sample line or default greeting        
+       95 +    sample_lines = []                                         
+       96 +    speech = profile.get("speech_style", {})                  
+       97 +    if isinstance(speech, dict):                              
+       98 +        sample_lines = speech.get("sample_lines", [])         
+       99 +    first_mes = str(sample_lines[0]).strip() if sample_lines e
+          +lse f"你好，我是{name}。"                                     
+      100 +    mes_example = _build_mes_example(sample_lines[1:], name) i
+          +f len(sample_lines) > 1 else ""                               
+      101  
+      102      tags = ["小说角色", "Chinese", character_name]
+       81 -    if profile.get("novel_title"):                            
+       82 -        tags.append(profile["novel_title"])                   
+      103  
+      104      return {
+      105          "spec": SILLYTAVERN_SPEC,
+
+● utils.py 里的 build_accumulated_summary 已经不再被 extractor
+  直接调用（逻辑挪进了 _build_context），清理一下未使用的导入：
+
+  Read 1 file (ctrl+o to expand)
+
+● 已经正确，没有多余导入。语法检查：
+
+● Bash(cd "C:/Users/wangx/novel-character-extractor" && python -c "
+      import ast…)
+  ⎿  OK  extractor.py
+     OK  profile_generator.py
+     OK  sillytavern.py
+
+● 全部通过。由于结构改变较大，已有的 4 章进度会自动迁移（_load_progress
+  里做了兼容处理），但提取质量仍是旧格式数据。建议加 --no-resume
+  从头重跑以获得最佳效果：
+
+  python main.py --novel 你的小说.txt --character 角色名 --aliases "别名"
+  --no-resume
+
+  主要改动总结：
+
+  ┌─────────┬───────────────────────────────────────────────────────────────┐
+  │  模块   │                             变化                              │
+  ├─────────┼───────────────────────────────────────────────────────────────┤
+  │ 提取    │ 每章输出 7 个维度（对话/行为/心理/外貌/关系/成长 +            │
+  │         │ 角色状态），替代原来的自由文本                                │
+  ├─────────┼───────────────────────────────────────────────────────────────┤
+  │ 上下文  │ 新增 character_state 滚动传递，让模型每章都知道角色当前处境   │
+  ├─────────┼───────────────────────────────────────────────────────────────┤
+  │ 档案生  │ 按维度分区喂给模型（对话单独一块，心理单独一块），档案增加触  │
+  │ 成      │ 发点、禁忌、成长弧线、扮演提示                                │
+  ├─────────┼───────────────────────────────────────────────────────────────┤
+  │ SillyTa │ 映射跟着新结构更新                                            │
+  │ vern 卡 │                                                               │
+  └─────────┴───────────────────────────────────────────────────────────────┘
+
+✻ Cogitated for 7m 26s
+
+❯ 生成 readme 和 changelog                                                      
+
+  Read 1 file (ctrl+o to expand)
+
+● Write(README.md)
+  ⎿  Added 47 lines, removed 20 lines
+       5  ## 功能特性
+       6  
+       7  - **自动分章**：识别"第X章/回/节"等中文章节标记；无章节标记时按
+          固定字数切分（支持重叠防止截断）
+       8 -- **滚动上下文提取**：顺序处理每章，维护累积摘要保持故事连续性 
+       9 -- **断点续传**：每章处理后立即保存进度，中断后可从断点继续     
+      10 -- **别名消解**：处理前自动将角色别名统一替换为正式名，降低歧义 
+       8 +- **结构化滚动提取**：每章按对话、行为、心理、外貌、关系、成长 
+         +6 个维度分别提取，同时维护角色状态快照保持连续性               
+       9 +- **高质量角色档案**：生成含性格触发点、说话习惯、成长弧线、扮 
+         +演提示的完整档案，直接可用于角色扮演                           
+      10 +- **断点续传**：每章处理后立即保存进度，中断后自动从断点继续   
+      11 +- **别名消解**：处理前统一替换角色别名，降低模型歧义           
+      12  - **测试模式**：`--test` 只处理前5章，快速验证效果后再全量运行
+      13  - **SillyTavern V2 格式**：输出符合 Chara Card V2 规范的 JSON，
+          可直接导入
+      14 +- **OpenAI 兼容接口**：支持 DeepSeek、Azure OpenAI、硅基流动等 
+         +任意兼容接口                                                   
+      15  
+      16  ## 安装
+      17  
+     ...
+      37  OPENAI_API_KEY=sk-your-key-here
+      38  
+      39  # 自定义接口地址（使用第三方兼容接口时填写，否则留空）
+      38 -OPENAI_BASE_URL=https://your-endpoint.com                      
+      40 +OPENAI_BASE_URL=https://your-endpoint.com/v1                   
+      41  
+      42  # 提取阶段模型（建议用性价比高的模型）
+      43  EXTRACT_MODEL=gpt-4o-mini
+     ...
+      46  PROFILE_MODEL=gpt-4o
+      47  ```
+      48  
+      47 -> 支持任何 OpenAI 兼容接口，如 DeepSeek、Azure OpenAI、硅基流动
+         -等，设置对应的 `OPENAI_BASE_URL` 和 `OPENAI_API_KEY` 即可。    
+      49 +> 使用第三方兼容接口时，`OPENAI_BASE_URL` 通常需要加 `/v1` 后缀
+         +（如 `https://ai.example.com/v1`）。                           
+      50  
+      51  ## 使用方法
+      52  
+     ...
+      115      └── 林黛玉_card.json       # SillyTavern V2 角色卡 ← 导入
+           这个
+      116  ```
+      117  
+      116 -## 导入 SillyTavern                                           
+      118 +## 角色档案结构                                               
+      119  
+      118 -1. 打开 SillyTavern                                           
+      119 -2. 点击右上角角色管理图标                                     
+      120 -3. 选择「导入角色」→「从文件导入」                            
+      121 -4. 选择生成的 `<角色名>_card.json`                            
+      120 +生成的 `_profile.json` 包含以下字段，可直接查阅或进一步编辑： 
+      121  
+      122 +| 字段 | 内容 |                                               
+      123 +|---|---|                                                     
+      124 +| `basic_info` | 身份背景（是谁、所处世界/时代） |            
+      125 +| `appearance` | 外貌描述 |                                   
+      126 +| `personality.core_traits` | 性格核心关键词 |                
+      127 +| `personality.triggers` | 性格触发点（遇到X情境时的反应） |  
+      128 +| `personality.taboos` | 禁忌/逆鳞 |                          
+      129 +| `speech_style.tone` | 整体语气风格 |                        
+      130 +| `speech_style.patterns` | 说话习惯 |                        
+      131 +| `speech_style.sample_lines` | 原文对话例句（≥5条） |        
+      132 +| `key_experiences` | 关键经历（含时间线） |                  
+      133 +| `relationships` | 与各角色的关系与相处模式 |                
+      134 +| `arc` | 成长弧线（开始→结局变化） |                         
+      135 +| `roleplay_notes` | 扮演提示（2-3条最重要注意事项） |        
+      136 +| `world_background` | 世界观背景 |                           
+      137 +                                                              
+      138  ## 处理流程
+      139  
+      140  ```
+     ...
+      143    ├─ 1. 别名替换（统一称谓）
+      144    ├─ 2. 自动分章/分块
+      145    │
+      131 -  └─ 逐章处理（每章完成后立即保存）                           
+      132 -       ├─ 输入：累积摘要 + 当前章节                           
+      133 -       ├─ 输出：本章摘要 + 角色相关内容                       
+      146 +  └─ 逐章处理（顺序执行，每章完成后立即保存）                 
+      147 +       ├─ 输入：剧情摘要 + 角色状态快照 + 当前章节            
+      148 +       ├─ 输出：本章摘要、新角色状态、6维度结构化提取         
+      149         └─ 更新 progress.json
+      150    │
+      136 -  ├─ 3. 拼接所有章节摘要 → 背景大纲                           
+      137 -  ├─ 4. 拼接所有角色提取 → 角色日志                           
+      151 +  ├─ 3. 拼接所有章节摘要 → 背景大纲（过长时自动压缩）         
+      152 +  ├─ 4. 按维度汇总所有提取 → 对话库/行为库/心理库...          
+      153    │
+      139 -  └─ 5. 生成角色档案（含对话、性格、经历、人际关系）          
+      154 +  └─ 5. 生成角色档案（面向角色扮演视角）                      
+      155         └─ 转换为 SillyTavern V2 格式输出
+      156  ```
+      157  
+      158 +## 导入 SillyTavern                                           
+      159 +                                                              
+      160 +1. 打开 SillyTavern                                           
+      161 +2. 点击右上角角色管理图标                                     
+      162 +3. 选择「导入角色」→「从文件导入」                            
+      163 +4. 选择生成的 `<角色名>_card.json`                            
+      164 +                                                              
+      165  ## 常见问题
+      166  
+      167  **Q: 小说文本乱码？**
+      168  程序会自动尝试 UTF-8 和 GBK 编码，若仍有问题请手动将文本转为 U
+           TF-8。
+      169  
+      170  **Q: 未检测到章节，使用了分块模式？**
+      149 -程序会提示"共 X 段"，说明未识别到章节标记，已自动按 4000 字切 
+          -分。如果你的章节格式特殊（如英文"Chapter 1"），可先预处理文本 
+          -。                                                            
+      171 +程序会提示"共 X 段"，说明未识别到章节标记，已自动按 4000 字切 
+          +分。如果章节格式特殊（如英文 Chapter 1），可先预处理文本。    
+      172  
+      173  **Q: 中途报错，进度丢失了吗？**
+      152 -不会。每章处理完毕后立即写入 `progress.json`，再次运行默认会从
+          -断点续传。                                                    
+      174 +不会。每章处理完毕后立即写入 `progress.json`，再次运行默认从断
+          +点续传。                                                      
+      175  
+      176 +**Q: 重新梳理逻辑后，旧的 progress.json 还能用吗？**          
+      177 +可以继续用，程序会自动将旧格式的提取内容迁移到新结构中。但旧数
+          +据缺少维度信息，建议重要角色加 `--no-resume` 从头重跑以获得最 
+          +佳质量。                                                      
+      178 +                                                              
+      179  **Q: 如何使用 DeepSeek 等国内模型？**
+      155 -在 `.env` 中设置：                                            
+      180  ```env
+      157 -OPENAI_BASE_URL=https://api.deepseek.com                      
+      181 +OPENAI_BASE_URL=https://api.deepseek.com/v1                   
+      182  OPENAI_API_KEY=sk-your-deepseek-key
+      183  EXTRACT_MODEL=deepseek-chat
+      184  PROFILE_MODEL=deepseek-chat
+      185  ```
+      186 +                                                              
+      187 +**Q: 第三方接口连接超时？**                                   
+      188 +程序已内置 120 秒超时和自动重试（超时、限速、服务器错误均会重 
+          +试3次）。如仍频繁超时，可在 `.env` 中换用更稳定的接口地址。   
+
+● Write(CHANGELOG.md)
+  ⎿  Wrote 67 lines to CHANGELOG.md
+       2 # Changelog
+       3 ## v0.3.0 — 2026-06-12
+       4 
+       6 ### 提取质量重构
+       7 **extractor.py**
+       8 - 提取格式从自由文本升级为 7 维度结构化 JSON：`chapter_summary`
+         pearance`、`relationships`、`growth`ehaviors`、`psychology`、`ap
+       9 - 新增 `character_state` 字段：每章结束后记录角色当前处境与心态
+         ，滚动传入下一章作为上下文，让模型理解角色连续性
+      10 - 提取 prompt 明确按维度要求，避免模型泛泛而谈
+     … +64 lines (ctrl+o to expand)
+
+● 完成。两个文件：
+
+  README.md 更新了：
+  - 功能特性描述对应新的结构化提取逻辑
+  - 新增「角色档案结构」表格，说明每个字段含义
+  - 处理流程图更新为新的 6 维度 + 角色状态快照流程
+  - FAQ 新增「旧 progress.json 兼容性」和「连接超时」两条
+
+  CHANGELOG.md 新建，按 v0.1.0 → v0.2.0 → v0.3.0
+  三个版本记录了所有改动，包括每次改了哪个文件、为什么改、改了什么。
+
+✻ Worked for 3m 44s
